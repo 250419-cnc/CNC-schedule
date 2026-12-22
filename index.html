@@ -1550,23 +1550,208 @@
         /* 🌟 모바일 가로 스크롤 유지 최적화 (PC 레이아웃 유지) */
         @media screen and (max-width: 768px) {
             body {
-                padding: 8px;
+                padding: 6px;
             }
 
             .container {
-                padding: 10px;
+                padding: 8px;
                 border-radius: 10px;
             }
 
             .sticky-header {
                 position: relative;
-                margin: -10px -10px 10px -10px;
-                padding: 8px 10px 8px 10px;
+                margin: -8px -8px 8px -8px;
+                padding: 8px 8px 6px 8px;
                 border-radius: 10px 10px 0 0;
                 box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
             }
 
             .mobile-input-toggle-bar {
+                display: none !important;
+            }
+
+            .tabs {
+                flex-wrap: nowrap;
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                scrollbar-width: none;
+                gap: 4px;
+                margin-bottom: 8px;
+                padding-bottom: 2px;
+            }
+
+            .tabs::-webkit-scrollbar {
+                display: none;
+            }
+
+            .tab-btn {
+                flex-shrink: 0;
+                padding: 6px 10px;
+                font-size: 12px;
+            }
+
+            #scheduleInputBlock .input-hint,
+            #scheduleInputBlock .input-section > #dateInput,
+            #scheduleInputBlock .input-section > button[onclick="openLegendModal()"],
+            #scheduleInputBlock .input-section > .font-control-box,
+            #scheduleInputBlock .input-section > .btn-group > #cancelEditBtn,
+            #scheduleInputBlock .input-section > .btn-group > .btn-divider,
+            #scheduleInputBlock .input-section > .btn-group > .btn-import,
+            #scheduleInputBlock .input-section > .btn-group > .btn-excel,
+            #scheduleInputBlock .input-section > .btn-group > .btn-print,
+            #scheduleInputBlock .input-section > .btn-group > .btn-clear {
+                display: none !important;
+            }
+
+            .input-section {
+                flex-direction: row !important;
+                flex-wrap: wrap !important;
+                align-items: center !important;
+                padding: 6px 8px;
+                gap: 6px;
+                margin-bottom: 8px;
+            }
+
+            .input-section .assignee-dropdown-wrapper,
+            .input-section #adminColorDropdownWrapper {
+                flex: 1 1 calc(50% - 3px);
+                width: auto !important;
+                min-width: 0;
+            }
+
+            .input-section .assignee-dropdown-btn {
+                padding: 7px 8px;
+                font-size: 12px;
+            }
+
+            .input-section input[type="text"]#taskInput {
+                flex: 1 1 auto !important;
+                width: auto !important;
+                min-width: 0;
+                padding: 7px 9px;
+                font-size: 13px;
+            }
+
+            .input-section .btn-group {
+                flex: 0 0 auto !important;
+                width: auto !important;
+                gap: 0;
+            }
+
+            .input-section .btn-group > #submitBtn {
+                padding: 8px 11px;
+                font-size: 12px;
+                border-radius: 6px;
+            }
+
+            .calendar-header {
+                flex-wrap: nowrap;
+                gap: 6px;
+                margin-bottom: 6px;
+            }
+
+            .calendar-header button {
+                padding: 5px 8px;
+                font-size: 12px;
+                white-space: nowrap;
+            }
+
+            .calendar-header .btn-today {
+                margin-left: 0;
+            }
+
+            .date-selectors input,
+            .date-selectors span {
+                font-size: 15px !important;
+            }
+
+            .date-selectors #yearInput {
+                width: 62px !important;
+            }
+
+            .date-selectors #monthInput {
+                width: 42px !important;
+            }
+
+            .calendar-wrapper {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                overscroll-behavior-x: contain;
+            }
+
+            .calendar-grid {
+                min-width: 680px;
+                width: max-content;
+            }
+
+            .weekday {
+                padding: 6px 4px;
+                font-size: 12px;
+            }
+
+            .day-cell {
+                min-height: 78px;
+                padding: 4px;
+                gap: 3px;
+            }
+
+            .date-number {
+                font-size: 12px;
+                margin-bottom: 1px;
+                gap: 2px;
+            }
+
+            .holiday-badge {
+                font-size: 9px;
+                padding: 1px 4px;
+            }
+
+            .schedule-item {
+                padding: 3px 4px;
+                gap: 3px;
+            }
+
+            .item-actions {
+                opacity: 1;
+                visibility: visible;
+                padding: 1px 3px;
+                gap: 3px;
+                top: 2px;
+                right: 2px;
+            }
+
+            .action-icon {
+                font-size: 11px;
+            }
+
+            .yearly-timeline-container {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                overscroll-behavior-x: contain;
+                max-height: calc(100vh - 190px);
+            }
+
+            .yearly-month-row {
+                height: 240px;
+            }
+
+            .yearly-month-label {
+                width: 52px;
+                font-size: 15px;
+            }
+
+            .yearly-day-card {
+                width: 220px;
+            }
+
+            .list-items-grid {
+                grid-template-columns: 1fr;
+                padding: 8px;
+                gap: 8px;
+            }
+        }
+
+        .mobile-input-toggle-bar {
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
@@ -1734,6 +1919,15 @@
             display: none;
         }
 
+    
+        .day-cell.selected-date {
+            box-shadow: inset 0 0 0 2px var(--primary-color);
+            background-color: #f4f9ff;
+        }
+        [data-theme="dark"] .day-cell.selected-date {
+            background-color: #1f2d3d;
+        }
+
     </style>
 </head>
 
@@ -1752,7 +1946,7 @@
                     style="background: transparent; border: none; font-size: 22px; cursor: pointer; padding: 0 10px; transition: transform 0.2s;">🌙</button>
             </div>
 
-            <div id="scheduleInputBlock" class="mobile-collapsed">
+            <div id="scheduleInputBlock">
                 <div class="mobile-input-toggle-bar">
                     <button type="button" class="mobile-input-toggle-btn" id="mobileInputToggleBtn" onclick="toggleMobileInputBlock()">
                         ✍️ 일정 입력창 펼치기
@@ -2568,7 +2762,14 @@ async function init() {
                 cell.innerHTML = `<div class="date-number ${colorClass}">${day} ${getHolidayBadgesHtml(dateStr, officialHoliday)}</div>`;
                 buildScheduleItemsHtml(cell, dateStr, false);
 
-                cell.onclick = (e) => { if (!e.target.closest('.item-actions')) document.getElementById('dateInput').value = dateStr; };
+                cell.onclick = (e) => {
+                    if (!e.target.closest('.item-actions')) {
+                        document.getElementById('dateInput').value = dateStr;
+                        document.querySelectorAll('.day-cell.selected-date').forEach(el => el.classList.remove('selected-date'));
+                        cell.classList.add('selected-date');
+                        if (window.innerWidth <= 768) showToast(`📅 <b>${dateStr}</b> 선택됨`);
+                    }
+                };
                 cell.ondragover = (e) => { e.preventDefault(); cell.classList.add('drag-over'); e.dataTransfer.dropEffect = (e.ctrlKey || e.metaKey) ? 'copy' : 'move'; };
                 cell.ondragleave = () => cell.classList.remove('drag-over'); cell.ondrop = (e) => { e.preventDefault(); cell.classList.remove('drag-over'); handleDrop(e, dateStr); };
                 grid.appendChild(cell);
