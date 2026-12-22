@@ -2532,7 +2532,20 @@ async function init() {
             event.stopPropagation(); if (confirm('정말 삭제하시겠습니까?')) { schedules[dateStr].splice(index, 1); if (schedules[dateStr].length === 0) delete schedules[dateStr]; isUnsaved = true; saveData(); renderAllCalendars(); }
         }
 
-        function clearAllSchedules() { if (confirm("정말 모든 일정을 삭제하시겠습니까?")) { schedules = {}; saveData(); renderAllCalendars(); showToast("🗑️ <b>전체 삭제 완료</b>"); } }
+        function clearAllSchedules() {
+            const password = prompt(
+                "비우기를 선택하면 현재 기록된 모든 일정이 지워지며, 복구 되지 않습니다. 비우기를 계속하시려면 비밀번호를 입력하세요."
+            );
+            if (password === null) return;
+            if (password !== "0329") {
+                showToast("⛔ <b>비밀번호가 올바르지 않아 비우기가 취소되었습니다.</b>");
+                return;
+            }
+            schedules = {};
+            saveData();
+            renderAllCalendars();
+            showToast("🗑️ <b>전체 삭제 완료</b>");
+        }
 
         // 1. 내보내기 버튼 클릭 시 모달 열기
         function exportData() {
