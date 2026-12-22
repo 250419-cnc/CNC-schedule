@@ -1443,6 +1443,10 @@
     width: 155px;
 }
 
+#statusDropdownWrapper {
+    width: 120px;
+}
+
 .assignee-dropdown-btn {
     width: 100%;
     padding: 9px 10px;
@@ -1593,6 +1597,7 @@
             #scheduleInputBlock .input-hint,
             #scheduleInputBlock .input-section > #dateInput,
             #scheduleInputBlock .input-section > button[onclick="openLegendModal()"],
+            #scheduleInputBlock .input-section > #statusDropdownWrapper,
             #scheduleInputBlock .input-section > .font-control-box,
             #scheduleInputBlock .input-section > .btn-group > #cancelEditBtn,
             #scheduleInputBlock .input-section > .btn-group > .btn-divider,
@@ -1821,10 +1826,21 @@
                             <option value="red">🔴 빨강</option>
                         </select>
                     </div>
-                    <button type="button" onclick="openLegendModal()"
-                        style="padding: 8px; border: 1px solid var(--border-color); background: white; border-radius: 6px; cursor: pointer; font-size: 16px;">⚙️</button>
+                    <div class="assignee-dropdown-wrapper" id="statusDropdownWrapper">
+                        <button type="button" class="assignee-dropdown-btn" id="statusDropdownBtn"
+                            onclick="toggleStatusDropdown(event)">
+                            <span class="assignee-label" id="statusDropdownLabel">진행선택</span>
+                            <span>▾</span>
+                        </button>
+                        <div class="assignee-dropdown-menu" id="statusDropdownMenu">
+                            <button type="button" class="assignee-option" style="width:100%;border:none;background:transparent;text-align:left;" onclick="selectStatus('예정')">예정</button>
+                            <button type="button" class="assignee-option" style="width:100%;border:none;background:transparent;text-align:left;" onclick="selectStatus('확정')">확정</button>
+                        </div>
+                        <input type="hidden" id="statusInput" value="">
+                    </div>
 
                     <input type="text" id="taskInput" placeholder="작업내용을 입력해 주세요." required
+                        style="flex: 0.85; min-width: 140px;"
                         oninput="highlightMatches()">
 
                     <div class="font-control-box">
@@ -2719,10 +2735,70 @@ async function init() {
             document.querySelectorAll('.task-text').forEach(t => { if (sTask !== "" && t.innerText.includes(sTask)) t.classList.add('highlight-task'); else t.classList.remove('highlight-task'); });
         }
 
+
+        let selectedStatus = '';
+
+        function toggleStatusDropdown(event) {
+            if (event) event.stopPropagation();
+            const menu = document.getElementById('statusDropdownMenu');
+            if (!menu) return;
+            const isOpen = menu.classList.contains('open');
+            closeAssigneeDropdown();
+            closeAdminColorDropdown();
+            menu.classList.toggle('open', !isOpen);
+        }
+
+        function closeStatusDropdown() {
+            const menu = document.getElementById('statusDropdownMenu');
+            if (menu) menu.classList.remove('open');
+        }
+
+        function selectStatus(status) {
+            selectedStatus = status;
+            const hidden = document.getElementById('statusInput');
+            const label = document.getElementById('statusDropdownLabel');
+            if (hidden) hidden.value = status;
+            if (label) label.textContent = status || '진행선택';
+            closeStatusDropdown();
+        }
+
+        function setStatusSelection(status) {
+            selectedStatus = (status === '예정' || status === '확정') ? status : '';
+            const hidden = document.getElementById('statusInput');
+            const label = document.getElementById('statusDropdownLabel');
+            if (hidden) hidden.value = selectedStatus;
+            if (label) label.textContent = selectedStatus || '진행선택';
+        }
+
+        function parseStatusAndTask(rawTask) {
+            const text = String(rawTask || '').trim();
+            const match = text.match(/^\((예정|확정)\)\s*(.*)$/);
+            if (match) {
+                return { status: match[1], task: match[2].trim() };
+            }
+            return { status: '', task: text };
+        }
+
+        function formatTaskWithStatus(status, rawTask) {
+            const parsed = parseStatusAndTask(rawTask);
+            const finalStatus = (status === '예정' || status === '확정') ? status : parsed.status;
+            const body = parsed.task;
+            return finalStatus ? `(${finalStatus}) ${body}` : body;
+        }
+
+        document.addEventListener('click', (e) => {
+            const wrapper = document.getElementById('statusDropdownWrapper');
+            if (wrapper && !wrapper.contains(e.target)) {
+                closeStatusDropdown();
+            }
+        });
+
         /* --- 데이터 처리 및 입력 수정 폼 로직 --- */
         function processSchedule() {
-            const dateStr = document.getElementById('dateInput').value; const nameStr = document.getElementById('nameInput').value; const task = document.getElementById('taskInput').value.trim(); const color = document.getElementById('colorSelect').value;
-            if (!dateStr || !nameStr.trim() || !task) { showToast("⚠️ 모든 필드를 입력해주세요."); return; }
+            const dateStr = document.getElementById('dateInput').value; const nameStr = document.getElementById('nameInput').value; const rawTask = document.getElementById('taskInput').value.trim(); const color = document.getElementById('colorSelect').value;
+            const statusVal = document.getElementById('statusInput')?.value || selectedStatus;
+            if (!dateStr || !nameStr.trim() || !rawTask) { showToast("⚠️ 모든 필드를 입력해주세요."); return; }
+            const task = formatTaskWithStatus(statusVal, rawTask);
             const selectedNames = getSelectedAssignees();
             const names = selectedNames.length > 0
                 ? selectedNames
@@ -2736,7 +2812,8 @@ async function init() {
 
         function startEdit(dateStr, index, event) {
             event.stopPropagation(); const data = schedules[dateStr][index]; editingInfo = { date: dateStr, index: index };
-            document.getElementById('dateInput').value = dateStr; setSelectedAssignees(data.names); document.getElementById('taskInput').value = data.task; adminColorSelectedByUser = true; document.getElementById('colorSelect').value = data.color || 'blue'; syncAdminColorLabel();
+            const parsed = parseStatusAndTask(data.task);
+            document.getElementById('dateInput').value = dateStr; setSelectedAssignees(data.names); setStatusSelection(parsed.status); document.getElementById('taskInput').value = parsed.task; adminColorSelectedByUser = true; document.getElementById('colorSelect').value = data.color || 'blue'; syncAdminColorLabel();
             if (window.innerWidth <= 768) toggleMobileInputBlock(true);
             document.getElementById('submitBtn').innerText = "수정 완료"; document.getElementById('submitBtn').style.backgroundColor = "var(--edit-color)"; document.getElementById('cancelEditBtn').style.display = "block";
             highlightMatches();
@@ -2744,12 +2821,13 @@ async function init() {
 
         function copyToForm(dateStr, index, event) {
             event.stopPropagation(); const data = schedules[dateStr][index]; resetForm(); if (window.innerWidth <= 768) toggleMobileInputBlock(true);
-            setSelectedAssignees(data.names); document.getElementById('taskInput').value = data.task; adminColorSelectedByUser = true; document.getElementById('colorSelect').value = data.color || 'blue'; syncAdminColorLabel();
+            const parsed = parseStatusAndTask(data.task);
+            setSelectedAssignees(data.names); setStatusSelection(parsed.status); document.getElementById('taskInput').value = parsed.task; adminColorSelectedByUser = true; document.getElementById('colorSelect').value = data.color || 'blue'; syncAdminColorLabel();
             highlightMatches();
         }
 
         function resetForm() {
-            editingInfo = null; setSelectedAssignees([]); document.getElementById('taskInput').value = ''; adminColorSelectedByUser = false; document.getElementById('colorSelect').value = 'blue'; syncAdminColorLabel();
+            editingInfo = null; setSelectedAssignees([]); setStatusSelection(''); document.getElementById('taskInput').value = ''; adminColorSelectedByUser = false; document.getElementById('colorSelect').value = 'blue'; syncAdminColorLabel();
             document.getElementById('submitBtn').innerText = "일정 추가"; document.getElementById('submitBtn').style.backgroundColor = "var(--primary-color)"; document.getElementById('cancelEditBtn').style.display = "none";
             highlightMatches();
         }
