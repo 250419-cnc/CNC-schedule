@@ -1592,7 +1592,7 @@
                     <div class="assignee-dropdown-wrapper" id="adminColorDropdownWrapper">
                         <button type="button" class="assignee-dropdown-btn" id="adminColorDropdownBtn"
                             onclick="toggleAdminColorDropdown(event)">
-                            <span class="assignee-label" id="adminColorDropdownLabel">관리자 선택</span>
+                            <span class="assignee-label" id="adminColorDropdownLabel">담당자 선택</span>
                             <span>▾</span>
                         </button>
                         <div class="assignee-dropdown-menu" id="adminColorDropdownMenu"></div>
@@ -2868,7 +2868,7 @@ async function init() {
                 select.value = 'blue';
             }
             if (!adminColorSelectedByUser) {
-                label.textContent = '관리자 선택';
+                label.textContent = '담당자 선택';
                 return;
             }
             const defaultIcons = { blue: '🔵', green: '🟢', yellow: '🟡', red: '🔴' };
