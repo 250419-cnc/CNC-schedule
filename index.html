@@ -3073,6 +3073,16 @@ init = async function () {
     }
     subscribeRealtime();
 };
+document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible') return;
+    if (typeof initSupabaseClient === 'function') await initSupabaseClient();
+    if (typeof loadFromSupabase === 'function') {
+        const ok = await loadFromSupabase();
+        if (ok && typeof renderAllCalendars === 'function') {
+            renderAllCalendars();
+        }
+    }
+});    
 </script>
 </body>
 </html>
