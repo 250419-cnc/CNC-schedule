@@ -1546,7 +1546,154 @@
     border-color: #555;
 }
 
-</style>
+
+        /* 🌟 모바일 가로 스크롤 유지 최적화 (PC 레이아웃 유지) */
+        @media screen and (max-width: 768px) {
+            body {
+                padding: 8px;
+            }
+
+            .container {
+                padding: 10px;
+                border-radius: 10px;
+            }
+
+            .sticky-header {
+                margin: -10px -10px 12px -10px;
+                padding: 10px 10px 8px 10px;
+                border-radius: 10px 10px 0 0;
+            }
+
+            .tabs {
+                flex-wrap: nowrap;
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                scrollbar-width: none;
+                gap: 4px;
+                padding-bottom: 2px;
+            }
+
+            .tabs::-webkit-scrollbar {
+                display: none;
+            }
+
+            .tab-btn {
+                flex-shrink: 0;
+                padding: 8px 12px;
+                font-size: 13px;
+            }
+
+            .input-section {
+                padding: 10px;
+                gap: 8px;
+            }
+
+            .input-section input[type="date"],
+            .input-section input[type="text"]#taskInput,
+            .assignee-dropdown-wrapper,
+            #adminColorDropdownWrapper {
+                width: 100% !important;
+                min-width: 0;
+                box-sizing: border-box;
+            }
+
+            .font-control-box {
+                width: 100%;
+                justify-content: space-between;
+                box-sizing: border-box;
+            }
+
+            #fontSizeSlider {
+                flex: 1;
+                width: auto;
+            }
+
+            .btn-group {
+                gap: 6px;
+            }
+
+            .btn-group button {
+                flex: 1 1 calc(33.333% - 6px);
+                min-width: 82px;
+                padding: 9px 8px;
+                font-size: 12px;
+                text-align: center;
+            }
+
+            .calendar-header {
+                flex-wrap: wrap;
+                gap: 8px;
+            }
+
+            .calendar-header button {
+                padding: 7px 11px;
+                font-size: 13px;
+            }
+
+            .date-selectors input,
+            .date-selectors span {
+                font-size: 18px !important;
+            }
+
+            .date-selectors #yearInput {
+                width: 76px !important;
+            }
+
+            .date-selectors #monthInput {
+                width: 54px !important;
+            }
+
+            .calendar-wrapper {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                overscroll-behavior-x: contain;
+            }
+
+            .calendar-grid {
+                min-width: 760px;
+                width: max-content;
+            }
+
+            .day-cell {
+                min-height: 125px;
+                padding: 7px;
+            }
+
+            .item-actions {
+                opacity: 1;
+                visibility: visible;
+                padding: 2px 4px;
+                gap: 4px;
+            }
+
+            .action-icon {
+                font-size: 13px;
+            }
+
+            .yearly-timeline-container {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                overscroll-behavior-x: contain;
+                max-height: calc(100vh - 220px);
+            }
+
+            .yearly-month-label {
+                width: 58px;
+                font-size: 16px;
+            }
+
+            .yearly-day-card {
+                width: 250px;
+            }
+
+            .list-items-grid {
+                grid-template-columns: 1fr;
+                padding: 10px;
+                gap: 10px;
+            }
+        }
+
+    </style>
 </head>
 
 <body>
