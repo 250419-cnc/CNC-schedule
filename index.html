@@ -1439,6 +1439,10 @@
     flex-shrink: 0;
 }
 
+#adminColorDropdownWrapper {
+    width: 155px;
+}
+
 .assignee-dropdown-btn {
     width: 100%;
     padding: 9px 10px;
@@ -1593,9 +1597,9 @@
                         </button>
                         <div class="assignee-dropdown-menu" id="adminColorDropdownMenu"></div>
                         <select id="colorSelect" class="color-dropdown" style="display:none;">
-                            <option value="blue">🔵 파랑</option>
-                            <option value="green">🟢 초록</option>
-                            <option value="yellow">🟡 노랑</option>
+                            <option value="blue">🔵 서형필</option>
+                            <option value="green">🟢 전인석</option>
+                            <option value="yellow">🟡 이승준</option>
                             <option value="red">🔴 빨강</option>
                         </select>
                     </div>
@@ -1734,7 +1738,7 @@
         // 2. 로컬 스토리지 데이터 로드 (let 선언은 여기서 딱 한 번만!)
         let palette = JSON.parse(localStorage.getItem('monthlyPlannerPalette')) || JSON.parse(JSON.stringify(defaultPalette));
         let colorLegends = JSON.parse(localStorage.getItem('monthlyPlannerLegends')) || {
-            blue: "파랑", green: "초록", yellow: "노랑", red: "빨강"
+            blue: "서형필", green: "전인석", yellow: "이승준", red: "빨강"
         };
 
         
@@ -1743,9 +1747,13 @@
                 if (palette && palette[k]) delete palette[k];
                 if (colorLegends && colorLegends[k]) delete colorLegends[k];
             });
+            const defaultNames = { blue: '서형필', green: '전인석', yellow: '이승준', red: '빨강' };
+            const legacyNames = { blue: '파랑', green: '초록', yellow: '노랑' };
             ['blue', 'green', 'yellow', 'red'].forEach(k => {
                 if (!palette[k]) palette[k] = JSON.parse(JSON.stringify(defaultPalette[k]));
-                if (!colorLegends[k]) colorLegends[k] = { blue: '파랑', green: '초록', yellow: '노랑', red: '빨강' }[k];
+                if (!colorLegends[k] || colorLegends[k] === legacyNames[k]) {
+                    colorLegends[k] = defaultNames[k];
+                }
             });
         }
 
@@ -1977,6 +1985,8 @@ async function init() {
 
             try { const data = localStorage.getItem('monthlyPlannerData'); if (data) schedules = JSON.parse(data); } catch (e) { }
             try { const hols = localStorage.getItem('monthlyPlannerCustomHolidays'); if (hols) customHolidays = JSON.parse(hols); } catch (e) { }
+            adminColorSelectedByUser = false;
+            syncAdminColorLabel();
             await loadHolidaysAndRender();
 
             setupHorizontalScroll();
@@ -2501,19 +2511,19 @@ async function init() {
 
         function startEdit(dateStr, index, event) {
             event.stopPropagation(); const data = schedules[dateStr][index]; editingInfo = { date: dateStr, index: index };
-            document.getElementById('dateInput').value = dateStr; setSelectedAssignees(data.names); document.getElementById('taskInput').value = data.task; document.getElementById('colorSelect').value = data.color || 'blue'; syncAdminColorLabel();
+            document.getElementById('dateInput').value = dateStr; setSelectedAssignees(data.names); document.getElementById('taskInput').value = data.task; adminColorSelectedByUser = true; document.getElementById('colorSelect').value = data.color || 'blue'; syncAdminColorLabel();
             document.getElementById('submitBtn').innerText = "수정 완료"; document.getElementById('submitBtn').style.backgroundColor = "var(--edit-color)"; document.getElementById('cancelEditBtn').style.display = "block";
             highlightMatches();
         }
 
         function copyToForm(dateStr, index, event) {
             event.stopPropagation(); const data = schedules[dateStr][index]; resetForm();
-            setSelectedAssignees(data.names); document.getElementById('taskInput').value = data.task; document.getElementById('colorSelect').value = data.color || 'blue'; syncAdminColorLabel();
+            setSelectedAssignees(data.names); document.getElementById('taskInput').value = data.task; adminColorSelectedByUser = true; document.getElementById('colorSelect').value = data.color || 'blue'; syncAdminColorLabel();
             highlightMatches();
         }
 
         function resetForm() {
-            editingInfo = null; setSelectedAssignees([]); document.getElementById('taskInput').value = ''; document.getElementById('colorSelect').value = 'blue'; syncAdminColorLabel();
+            editingInfo = null; setSelectedAssignees([]); document.getElementById('taskInput').value = ''; adminColorSelectedByUser = false; document.getElementById('colorSelect').value = 'blue'; syncAdminColorLabel();
             document.getElementById('submitBtn').innerText = "일정 추가"; document.getElementById('submitBtn').style.backgroundColor = "var(--primary-color)"; document.getElementById('cancelEditBtn').style.display = "none";
             highlightMatches();
         }
@@ -2617,7 +2627,7 @@ async function init() {
                             customHolidays = {};
                             // 덮어쓰기 시 색상 팔레트와 범례도 기본값으로 초기화
                             palette = JSON.parse(JSON.stringify(defaultPalette));
-                            colorLegends = { blue: "파랑", green: "초록", yellow: "노랑", red: "빨강" };
+                            colorLegends = { blue: "서형필", green: "전인석", yellow: "이승준", red: "빨강" };
                         }
 
                         let successCount = 0;
@@ -2824,7 +2834,10 @@ async function init() {
             }).join('');
         }
 
+        let adminColorSelectedByUser = false;
+
         function selectAdminColor(colorKey) {
+            adminColorSelectedByUser = true;
             const select = document.getElementById('colorSelect');
             if (select) select.value = colorKey;
             syncAdminColorLabel();
@@ -2840,6 +2853,10 @@ async function init() {
             if (colorKey === 'purple' || colorKey === 'gray' || !palette[colorKey]) {
                 colorKey = 'blue';
                 select.value = 'blue';
+            }
+            if (!adminColorSelectedByUser) {
+                label.textContent = '관리자 선택';
+                return;
             }
             const defaultIcons = { blue: '🔵', green: '🟢', yellow: '🟡', red: '🔴' };
             const isCustom = colorKey.startsWith('custom_');
@@ -3217,7 +3234,7 @@ async function loadFromSupabase() {
                 localStorage.setItem('monthlyPlannerPalette', JSON.stringify(palette));
             }
             if (setRows.legends && typeof setRows.legends === 'object') {
-                colorLegends = { blue: "파랑", green: "초록", yellow: "노랑", red: "빨강", ...setRows.legends };
+                colorLegends = { blue: "서형필", green: "전인석", yellow: "이승준", red: "빨강", ...setRows.legends };
                 localStorage.setItem('monthlyPlannerLegends', JSON.stringify(colorLegends));
             }
             updateColorDropdown();
