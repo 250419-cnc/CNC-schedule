@@ -2848,7 +2848,7 @@ async function init() {
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 const SUPABASE_URL = 'https://yerwrurppmolcvomsbvb.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_NPRQFK0UtsB48ZDS2zrCkw_Hfrc_gF7'; // sb_publishable_... 로 교체하세요
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_NPRQFK0UtsB48ZDS2zrCkw_Hfrc_gF7';
 
 let sbClient = null;
 let realtimeChannel = null;
@@ -2903,6 +2903,7 @@ async function loadFromSupabase() {
             });
         });
         schedules = nextSchedules;
+        localStorage.setItem('monthlyPlannerData', JSON.stringify(schedules));
 
         const { data: holRows, error: holErr } = await sbClient
             .from('custom_holidays')
@@ -2914,6 +2915,7 @@ async function loadFromSupabase() {
             nextHolidays[normalizeDateKey(row.holiday_date)] = row.name;
         });
         customHolidays = nextHolidays;
+        localStorage.setItem('monthlyPlannerCustomHolidays', JSON.stringify(customHolidays));
 
         const { data: setRows, error: setErr } = await sbClient
             .from('planner_settings')
@@ -2933,7 +2935,6 @@ async function loadFromSupabase() {
             }
             updateColorDropdown();
         }
-
         return true;
     } catch (err) {
         console.error('Supabase 불러오기 오류:', err);
@@ -2963,10 +2964,7 @@ async function syncSchedulesToSupabase() {
             });
         });
 
-        const { error: delErr } = await sbClient
-            .from('schedules')
-            .delete()
-            .not('id', 'is', null);
+        const { error: delErr } = await sbClient.from('schedules').delete().not('id', 'is', null);
         if (delErr) throw delErr;
 
         if (rows.length > 0) {
@@ -2989,10 +2987,7 @@ async function syncHolidaysToSupabase() {
             name: customHolidays[dateStr]
         }));
 
-        const { error: delErr } = await sbClient
-            .from('custom_holidays')
-            .delete()
-            .not('holiday_date', 'is', null);
+        const { error: delErr } = await sbClient.from('custom_holidays').delete().not('holiday_date', 'is', null);
         if (delErr) throw delErr;
 
         if (rows.length > 0) {
@@ -3010,6 +3005,72 @@ async function syncSettingsToSupabase() {
     localStorage.setItem('monthlyPlannerLegends', JSON.stringify(colorLegends));
     if (!initSupabaseClient() || isSyncingFromDb) return;
 
-</body>
+    try {
+        const { error } = await sbClient
+            .from('planner_settings')
+            .upsert({
+                id: 'default',
+                palette,
+                legends: colorLegends,
+                updated_at: new Date().toISOString()
+            });
+        if (error) throw error;
+    } catch (err) {
+        console.error('Supabase 설정 저장 오류:', err);
+    }
+}
 
+function subscribeRealtime() {
+    if (!initSupabaseClient() || realtimeChannel) return;
+
+    let debounceTimer = null;
+    const scheduleReload = () => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(async () => {
+            await loadFromSupabase();
+            renderAllCalendars();
+            if (currentTab === 'holiday') renderHolidayList();
+            showToast('🔄 <b>팀원 변경사항이 반영되었습니다.</b>');
+        }, 250);
+    };
+
+    realtimeChannel = sbClient
+        .channel('planner-realtime')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'schedules' }, scheduleReload)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'custom_holidays' }, scheduleReload)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'planner_settings' }, scheduleReload)
+        .subscribe();
+}
+
+// 기존 localStorage 저장 함수들을 Supabase 동기화와 연결
+const _origSaveData = saveData;
+saveData = function () {
+    _origSaveData();
+    syncSchedulesToSupabase();
+};
+
+const _origSaveCustomHolidays = saveCustomHolidays;
+saveCustomHolidays = function () {
+    _origSaveCustomHolidays();
+    syncHolidaysToSupabase();
+};
+
+const _origSaveLegends = saveLegends;
+saveLegends = function () {
+    _origSaveLegends();
+    syncSettingsToSupabase();
+};
+
+// 초기 로드 시 DB 먼저 불러오고 실시간 구독 시작
+const _origInit = init;
+init = async function () {
+    await _origInit();
+    const loaded = await loadFromSupabase();
+    if (loaded) {
+        await loadHolidaysAndRender();
+    }
+    subscribeRealtime();
+};
+</script>
+</body>
 </html>
