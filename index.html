@@ -3068,6 +3068,8 @@ init = async function () {
     const loaded = await loadFromSupabase();
     if (loaded) {
         await loadHolidaysAndRender();
+    } else if (typeof renderAllCalendars === 'function') {
+        renderAllCalendars();
     }
     subscribeRealtime();
 };
