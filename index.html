@@ -1430,8 +1430,115 @@
     border-color: #444;
 }
 
-[data-theme="dark"] .font-control-box span {
+
+/* 🌟 담당자 다중 선택 드롭다운 */
+.assignee-dropdown-wrapper {
+    position: relative;
+    width: 175px;
+    flex-shrink: 0;
+}
+
+.assignee-dropdown-btn {
+    width: 100%;
+    padding: 9px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    font-size: 13px;
+    background: white;
+    color: #333;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    box-sizing: border-box;
+    text-align: left;
+}
+
+.assignee-dropdown-btn .assignee-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.assignee-dropdown-menu {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    min-width: 190px;
+    background: white;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
+    padding: 8px;
+    z-index: 500;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.assignee-dropdown-menu.open {
+    display: flex;
+}
+
+.assignee-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    user-select: none;
+}
+
+.assignee-option:hover {
+    background: #f0f4f8;
+}
+
+.assignee-option input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    cursor: pointer;
+    margin: 0;
+}
+
+.assignee-menu-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-color);
+}
+
+.assignee-menu-actions button {
+    flex: 1;
+    padding: 4px 6px;
+    font-size: 11px;
+    border: 1px solid var(--border-color);
+    background: #f8f9fa;
+    color: #333;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+[data-theme="dark"] .assignee-dropdown-btn,
+[data-theme="dark"] .assignee-dropdown-menu {
+    background: #2c2c2c;
     color: #e0e0e0;
+    border-color: var(--border-color);
+}
+
+[data-theme="dark"] .assignee-option:hover {
+    background: #3a3a3a;
+}
+
+[data-theme="dark"] .assignee-menu-actions button {
+    background: #383838;
+    color: #e0e0e0;
+    border-color: #555;
 }
 
 </style>
@@ -1458,8 +1565,25 @@
 
                 <div class="input-section" id="inputSection">
                     <input type="date" id="dateInput" required>
-                    <input type="text" id="nameInput" placeholder="담당자 이름 (쉼표 구분)" required
-                        oninput="highlightMatches()">
+                    <div class="assignee-dropdown-wrapper" id="assigneeDropdownWrapper">
+                        <button type="button" class="assignee-dropdown-btn" id="assigneeDropdownBtn"
+                            onclick="toggleAssigneeDropdown(event)">
+                            <span class="assignee-label" id="assigneeDropdownLabel">담당자 선택</span>
+                            <span>▾</span>
+                        </button>
+                        <div class="assignee-dropdown-menu" id="assigneeDropdownMenu">
+                            <label class="assignee-option"><input type="checkbox" value="송" onchange="onAssigneeChange()"> 송</label>
+                            <label class="assignee-option"><input type="checkbox" value="조" onchange="onAssigneeChange()"> 조</label>
+                            <label class="assignee-option"><input type="checkbox" value="주" onchange="onAssigneeChange()"> 주</label>
+                            <label class="assignee-option"><input type="checkbox" value="최" onchange="onAssigneeChange()"> 최</label>
+                            <label class="assignee-option"><input type="checkbox" value="외주" onchange="onAssigneeChange()"> 외주</label>
+                            <div class="assignee-menu-actions">
+                                <button type="button" onclick="clearAssigneeSelection()">초기화</button>
+                                <button type="button" onclick="closeAssigneeDropdown()">확인</button>
+                            </div>
+                        </div>
+                        <input type="hidden" id="nameInput" value="">
+                    </div>
                     <select id="colorSelect" class="color-dropdown">
                         <option value="blue">🔵 파랑</option>
                         <option value="green">🟢 초록</option>
@@ -2263,6 +2387,67 @@ async function init() {
             printContainer.innerHTML = html;
         }
 
+
+        const ASSIGNEE_OPTIONS = ['송', '조', '주', '최', '외주'];
+
+        function getSelectedAssignees() {
+            const menu = document.getElementById('assigneeDropdownMenu');
+            if (!menu) return [];
+            const checked = [...menu.querySelectorAll('input[type="checkbox"]:checked')].map(cb => cb.value);
+            return ASSIGNEE_OPTIONS.filter(opt => checked.includes(opt));
+        }
+
+        function syncAssigneeHiddenInput() {
+            const selected = getSelectedAssignees();
+            const hidden = document.getElementById('nameInput');
+            const label = document.getElementById('assigneeDropdownLabel');
+            if (hidden) hidden.value = selected.join(', ');
+            if (label) {
+                label.textContent = selected.length > 0 ? selected.join(', ') : '담당자 선택';
+            }
+        }
+
+        function setSelectedAssignees(names) {
+            const normalized = (Array.isArray(names) ? names : String(names || '').split(','))
+                .map(n => n.trim())
+                .filter(Boolean);
+            const menu = document.getElementById('assigneeDropdownMenu');
+            if (!menu) return;
+            menu.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+                cb.checked = normalized.includes(cb.value);
+            });
+            syncAssigneeHiddenInput();
+        }
+
+        function onAssigneeChange() {
+            syncAssigneeHiddenInput();
+            highlightMatches();
+        }
+
+        function toggleAssigneeDropdown(event) {
+            if (event) event.stopPropagation();
+            const menu = document.getElementById('assigneeDropdownMenu');
+            if (!menu) return;
+            menu.classList.toggle('open');
+        }
+
+        function closeAssigneeDropdown() {
+            const menu = document.getElementById('assigneeDropdownMenu');
+            if (menu) menu.classList.remove('open');
+        }
+
+        function clearAssigneeSelection() {
+            setSelectedAssignees([]);
+            highlightMatches();
+        }
+
+        document.addEventListener('click', (e) => {
+            const wrapper = document.getElementById('assigneeDropdownWrapper');
+            if (wrapper && !wrapper.contains(e.target)) {
+                closeAssigneeDropdown();
+            }
+        });
+
         function highlightMatches() {
             const sName = document.getElementById('nameInput').value.trim();
             document.querySelectorAll('.name-badge').forEach(b => { if (sName !== "" && b.innerText.includes(sName)) b.classList.add('highlight'); else b.classList.remove('highlight'); });
@@ -2274,7 +2459,10 @@ async function init() {
         function processSchedule() {
             const dateStr = document.getElementById('dateInput').value; const nameStr = document.getElementById('nameInput').value; const task = document.getElementById('taskInput').value.trim(); const color = document.getElementById('colorSelect').value;
             if (!dateStr || !nameStr.trim() || !task) { showToast("⚠️ 모든 필드를 입력해주세요."); return; }
-            const names = nameStr.split(',').map(n => n.trim()).filter(n => n !== '');
+            const selectedNames = getSelectedAssignees();
+            const names = selectedNames.length > 0
+                ? selectedNames
+                : nameStr.split(',').map(n => n.trim()).filter(n => n !== '');
             if (!schedules[dateStr]) schedules[dateStr] = [];
             const otherSchedules = editingInfo && editingInfo.date === dateStr ? schedules[dateStr].filter((_, i) => i !== editingInfo.index) : schedules[dateStr];
             for (let name of names) { if (otherSchedules.some(s => s.names.includes(name))) { showToast(`⚠️ <b>중복 오류</b>`); return; } }
@@ -2286,19 +2474,19 @@ async function init() {
 
         function startEdit(dateStr, index, event) {
             event.stopPropagation(); const data = schedules[dateStr][index]; editingInfo = { date: dateStr, index: index };
-            document.getElementById('dateInput').value = dateStr; document.getElementById('nameInput').value = data.names.join(', '); document.getElementById('taskInput').value = data.task; document.getElementById('colorSelect').value = data.color || 'blue';
+            document.getElementById('dateInput').value = dateStr; setSelectedAssignees(data.names); document.getElementById('taskInput').value = data.task; document.getElementById('colorSelect').value = data.color || 'blue';
             document.getElementById('submitBtn').innerText = "수정 완료"; document.getElementById('submitBtn').style.backgroundColor = "var(--edit-color)"; document.getElementById('cancelEditBtn').style.display = "block";
             highlightMatches();
         }
 
         function copyToForm(dateStr, index, event) {
             event.stopPropagation(); const data = schedules[dateStr][index]; resetForm();
-            document.getElementById('nameInput').value = data.names.join(', '); document.getElementById('taskInput').value = data.task; document.getElementById('colorSelect').value = data.color || 'blue';
+            setSelectedAssignees(data.names); document.getElementById('taskInput').value = data.task; document.getElementById('colorSelect').value = data.color || 'blue';
             highlightMatches();
         }
 
         function resetForm() {
-            editingInfo = null; document.getElementById('nameInput').value = ''; document.getElementById('taskInput').value = ''; document.getElementById('colorSelect').value = 'blue';
+            editingInfo = null; setSelectedAssignees([]); document.getElementById('taskInput').value = ''; document.getElementById('colorSelect').value = 'blue';
             document.getElementById('submitBtn').innerText = "일정 추가"; document.getElementById('submitBtn').style.backgroundColor = "var(--primary-color)"; document.getElementById('cancelEditBtn').style.display = "none";
             highlightMatches();
         }
