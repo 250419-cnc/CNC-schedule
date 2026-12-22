@@ -3082,7 +3082,17 @@ document.addEventListener('visibilitychange', async () => {
             renderAllCalendars();
         }
     }
-});    
+});
+setInterval(async () => {
+    if (document.visibilityState !== 'visible') return;
+    if (document.querySelector('.modal.show, .modal.open, [data-editing="true"]')) return;
+    if (typeof loadFromSupabase === 'function') {
+        const ok = await loadFromSupabase();
+        if (ok && typeof renderAllCalendars === 'function') {
+            renderAllCalendars();
+        }
+    }
+}, 45000);    
 </script>
 </body>
 </html>
