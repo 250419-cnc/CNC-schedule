@@ -3100,7 +3100,18 @@ async function init() {
         }
 
         function deleteSchedule(dateStr, index, event) {
-            event.stopPropagation(); if (confirm('정말 삭제하시겠습니까?')) { schedules[dateStr].splice(index, 1); if (schedules[dateStr].length === 0) delete schedules[dateStr]; isUnsaved = true; saveData(); renderAllCalendars(); }
+            event.stopPropagation();
+            if (confirm('정말 삭제하시겠습니까?')) {
+                const removed = schedules[dateStr]?.[index];
+                if (removed && removed._id && typeof writePendingDeleteIds === 'function') {
+                    writePendingDeleteIds([...readPendingDeleteIds(), removed._id]);
+                }
+                schedules[dateStr].splice(index, 1);
+                if (schedules[dateStr].length === 0) delete schedules[dateStr];
+                isUnsaved = true;
+                saveData();
+                renderAllCalendars();
+            }
         }
 
         function clearAllSchedules() {
