@@ -3695,10 +3695,15 @@ async function init() {
 <script>
 const SUPABASE_URL = 'https://yerwrurppmolcvomsbvb.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_NPRQFK0UtsB48ZDS2zrCkw_Hfrc_gF7';
+const CLIENT_INSTANCE_ID = (crypto && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : ('client_' + Math.random().toString(36).slice(2) + '_' + Date.now());
 
 let sbClient = null;
 let realtimeChannel = null;
 let isSyncingFromDb = false;
+let reconnectTimer = null;
+let lastBroadcastReloadAt = 0;
 
 function isSupabaseConfigured() {
     return Boolean(
@@ -3715,7 +3720,13 @@ function initSupabaseClient() {
         return false;
     }
     if (!sbClient) {
-        sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+        sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+            realtime: {
+                params: {
+                    eventsPerSecond: 20
+                }
+            }
+        });
     }
     return true;
 }
@@ -3729,15 +3740,28 @@ async function loadFromSupabase() {
     if (!initSupabaseClient()) return false;
     isSyncingFromDb = true;
     try {
-        const { data: schedRows, error: schedErr } = await sbClient
-            .from('schedules')
-            .select('id, schedule_date, names, task, color, sort_order')
-            .order('schedule_date', { ascending: true })
-            .order('sort_order', { ascending: true });
-        if (schedErr) throw schedErr;
+        const [schedRes, holRes, setRes] = await Promise.all([
+            sbClient
+                .from('schedules')
+                .select('id, schedule_date, names, task, color, sort_order')
+                .order('schedule_date', { ascending: true })
+                .order('sort_order', { ascending: true }),
+            sbClient
+                .from('custom_holidays')
+                .select('holiday_date, name'),
+            sbClient
+                .from('planner_settings')
+                .select('id, palette, legends')
+                .eq('id', 'default')
+                .maybeSingle()
+        ]);
+
+        if (schedRes.error) throw schedRes.error;
+        if (holRes.error) throw holRes.error;
+        if (setRes.error) throw setRes.error;
 
         const nextSchedules = {};
-        (schedRows || []).forEach(row => {
+        (schedRes.data || []).forEach(row => {
             const key = normalizeDateKey(row.schedule_date);
             if (!nextSchedules[key]) nextSchedules[key] = [];
             nextSchedules[key].push({
@@ -3751,25 +3775,14 @@ async function loadFromSupabase() {
         schedules = nextSchedules;
         localStorage.setItem('monthlyPlannerData', JSON.stringify(schedules));
 
-        const { data: holRows, error: holErr } = await sbClient
-            .from('custom_holidays')
-            .select('holiday_date, name');
-        if (holErr) throw holErr;
-
         const nextHolidays = {};
-        (holRows || []).forEach(row => {
+        (holRes.data || []).forEach(row => {
             nextHolidays[normalizeDateKey(row.holiday_date)] = row.name;
         });
         customHolidays = nextHolidays;
         localStorage.setItem('monthlyPlannerCustomHolidays', JSON.stringify(customHolidays));
 
-        const { data: setRows, error: setErr } = await sbClient
-            .from('planner_settings')
-            .select('id, palette, legends')
-            .eq('id', 'default')
-            .maybeSingle();
-        if (setErr) throw setErr;
-
+        const setRows = setRes.data;
         if (setRows) {
             if (setRows.palette && typeof setRows.palette === 'object') {
                 palette = { ...JSON.parse(JSON.stringify(defaultPalette)), ...setRows.palette };
@@ -3788,6 +3801,23 @@ async function loadFromSupabase() {
         return false;
     } finally {
         isSyncingFromDb = false;
+    }
+}
+
+async function broadcastUpdate(kind) {
+    if (!initSupabaseClient() || !realtimeChannel) return;
+    try {
+        await realtimeChannel.send({
+            type: 'broadcast',
+            event: 'planner_sync',
+            payload: {
+                sender: CLIENT_INSTANCE_ID,
+                kind: kind || 'schedules',
+                ts: Date.now()
+            }
+        });
+    } catch (err) {
+        console.warn('Broadcast 전송 실패:', err);
     }
 }
 
@@ -3817,6 +3847,8 @@ async function syncSchedulesToSupabase() {
             const { error: insErr } = await sbClient.from('schedules').insert(rows);
             if (insErr) throw insErr;
         }
+
+        await broadcastUpdate('schedules');
     } catch (err) {
         console.error('Supabase 일정 저장 오류:', err);
         showToast('⚠️ <b>일정 DB 저장 실패</b>');
@@ -3840,6 +3872,8 @@ async function syncHolidaysToSupabase() {
             const { error: insErr } = await sbClient.from('custom_holidays').insert(rows);
             if (insErr) throw insErr;
         }
+
+        await broadcastUpdate('holidays');
     } catch (err) {
         console.error('Supabase 공휴일 저장 오류:', err);
         showToast('⚠️ <b>공휴일 DB 저장 실패</b>');
@@ -3861,31 +3895,75 @@ async function syncSettingsToSupabase() {
                 updated_at: new Date().toISOString()
             });
         if (error) throw error;
+
+        await broadcastUpdate('settings');
     } catch (err) {
         console.error('Supabase 설정 저장 오류:', err);
     }
 }
 
-function subscribeRealtime() {
-    if (!initSupabaseClient() || realtimeChannel) return;
+function scheduleRealtimeReconnect(delayMs = 1500) {
+    if (reconnectTimer) return;
+    reconnectTimer = setTimeout(async () => {
+        reconnectTimer = null;
+        if (document.visibilityState === 'hidden') return;
+        await subscribeRealtime(true);
+    }, delayMs);
+}
+
+async function subscribeRealtime(forceRecreate = false) {
+    if (!initSupabaseClient()) return;
+    if (realtimeChannel && !forceRecreate) return;
+
+    if (realtimeChannel && forceRecreate) {
+        try {
+            await sbClient.removeChannel(realtimeChannel);
+        } catch (e) {}
+        realtimeChannel = null;
+    }
 
     let debounceTimer = null;
-    const scheduleReload = () => {
+    const scheduleReload = (fromBroadcast = false) => {
+        if (fromBroadcast) {
+            lastBroadcastReloadAt = Date.now();
+        } else if (Date.now() - lastBroadcastReloadAt < 400) {
+            return;
+        }
+
         clearTimeout(debounceTimer);
         debounceTimer = setTimeout(async () => {
+            if (isSyncingFromDb) return;
+            const prevJson = JSON.stringify(schedules);
+            const prevHolJson = JSON.stringify(customHolidays);
             await loadFromSupabase();
-            renderAllCalendars();
-            if (currentTab === 'holiday') renderHolidayList();
-            showToast('🔄 <b>팀원 변경사항이 반영되었습니다.</b>');
-        }, 250);
+            if (JSON.stringify(schedules) !== prevJson || JSON.stringify(customHolidays) !== prevHolJson) {
+                renderAllCalendars();
+                if (currentTab === 'holiday') renderHolidayList();
+                showToast('🔄 <b>팀원 변경사항이 반영되었습니다.</b>');
+            }
+        }, fromBroadcast ? 40 : 100);
     };
 
     realtimeChannel = sbClient
-        .channel('planner-realtime')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'schedules' }, scheduleReload)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'custom_holidays' }, scheduleReload)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'planner_settings' }, scheduleReload)
-        .subscribe();
+        .channel('planner-realtime', {
+            config: {
+                broadcast: { self: false }
+            }
+        })
+        .on('broadcast', { event: 'planner_sync' }, (msg) => {
+            const payload = msg && msg.payload ? msg.payload : {};
+            if (payload.sender === CLIENT_INSTANCE_ID) return;
+            scheduleReload(true);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'schedules' }, () => scheduleReload(false))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'custom_holidays' }, () => scheduleReload(false))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'planner_settings' }, () => scheduleReload(false))
+        .subscribe((status) => {
+            if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+                console.warn('Realtime 채널 상태:', status, '- 재연결 시도');
+                scheduleRealtimeReconnect(1500);
+            }
+        });
 }
 
 // 기존 localStorage 저장 함수들을 Supabase 동기화와 연결
@@ -3911,17 +3989,19 @@ saveLegends = function () {
 const _origInit = init;
 init = async function () {
     await _origInit();
+    await subscribeRealtime();
     const loaded = await loadFromSupabase();
     if (loaded) {
         await loadHolidaysAndRender();
     } else if (typeof renderAllCalendars === 'function') {
         renderAllCalendars();
     }
-    subscribeRealtime();
 };
+
 document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState !== 'visible') return;
     if (typeof initSupabaseClient === 'function') await initSupabaseClient();
+    await subscribeRealtime(true);
     if (typeof loadFromSupabase === 'function') {
         const ok = await loadFromSupabase();
         if (ok && typeof renderAllCalendars === 'function') {
@@ -3929,16 +4009,29 @@ document.addEventListener('visibilitychange', async () => {
         }
     }
 });
+
+window.addEventListener('online', async () => {
+    await subscribeRealtime(true);
+    const ok = await loadFromSupabase();
+    if (ok && typeof renderAllCalendars === 'function') {
+        renderAllCalendars();
+    }
+});
+
 setInterval(async () => {
     if (document.visibilityState !== 'visible') return;
     if (document.querySelector('.modal.show, .modal.open, [data-editing="true"]')) return;
+    if (!realtimeChannel) {
+        await subscribeRealtime();
+    }
     if (typeof loadFromSupabase === 'function') {
+        const prevJson = JSON.stringify(schedules);
         const ok = await loadFromSupabase();
-        if (ok && typeof renderAllCalendars === 'function') {
+        if (ok && JSON.stringify(schedules) !== prevJson && typeof renderAllCalendars === 'function') {
             renderAllCalendars();
         }
     }
-}, 45000);    
+}, 10000);
 </script>
 </body>
 </html>
