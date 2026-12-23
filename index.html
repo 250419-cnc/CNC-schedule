@@ -3909,7 +3909,7 @@ const CLIENT_INSTANCE_ID = (crypto && crypto.randomUUID)
     : ('client_' + Math.random().toString(36).slice(2) + '_' + Date.now());
 
 // v2.5 극단적 저지연 동기화 설정
-const FAST_POLL_MS = 2500;          // 가시 상태 초고속 폴링 (2.5초)
+const FAST_POLL_MS = 60000;         // Realtime 보조 폴링 (60초)
 const SAVE_DEBOUNCE_MS = 10;        // 저장 배치 대기 (10ms)
 const BROADCAST_DEBOUNCE_MS = 10;   // Broadcast 수신 후 반영 대기 (10ms)
 const PG_DEBOUNCE_MS = 25;          // Postgres Changes 수신 후 반영 대기 (25ms)
@@ -4331,13 +4331,13 @@ function startFastPolling() {
     if (fastPollTimer) return;
     fastPollTimer = setInterval(async () => {
         if (document.visibilityState !== 'visible') return;
+        if (isRealtimeSubscribed) return; // Realtime 연결 정상 시 폴링 스킵
         if (isSyncingFromDb || isUserTypingOrEditing() || document.querySelector('.schedule-item.mobile-actions-open')) return;
         const prevHash = getPlannerSnapshotHash();
         const ok = await loadFromSupabase({ schedulesOnly: true });
         if (ok && getPlannerSnapshotHash() !== prevHash && typeof renderAllCalendars === 'function') {
             localStorage.setItem('monthlyPlannerLastSyncedSchedules', JSON.stringify(schedules));
             renderAllCalendars();
-            
         }
     }, FAST_POLL_MS);
 }
@@ -4379,15 +4379,15 @@ async function subscribeRealtime(forceRecreate = false) {
             const ok = await loadFromSupabase({
                 schedulesOnly: kind === 'schedules',
                 includeSettings: kind === 'settings',
-                includeHolidays: kind === 'holidays'
+                includeHolidays: kind === 'holidays',
+                forceFull: true
             });
             if (ok && getPlannerSnapshotHash() !== prevHash) {
                 localStorage.setItem('monthlyPlannerLastSyncedSchedules', JSON.stringify(schedules));
                 localStorage.setItem('monthlyPlannerLastSyncedHolidays', JSON.stringify(customHolidays));
                 if (typeof renderAllCalendars === 'function') renderAllCalendars();
-                
             }
-        }, fromBroadcast ? BROADCAST_DEBOUNCE_MS : PG_DEBOUNCE_MS);
+        }, Math.max(fromBroadcast ? BROADCAST_DEBOUNCE_MS : PG_DEBOUNCE_MS, 250));
     };
 
     realtimeChannel = sbClient
@@ -4415,14 +4415,13 @@ async function subscribeRealtime(forceRecreate = false) {
             if (status === 'SUBSCRIBED') {
                 isRealtimeSubscribed = true;
                 markRealtimeAlive();
-                loadFromSupabase({ schedulesOnly: true }).then((ok) => {
-                    if (ok && !isUserTypingOrEditing() && typeof renderAllCalendars === 'function') {
-                        renderAllCalendars();
-                    }
-                });
+                if (reconnectTimer) {
+                    clearTimeout(reconnectTimer);
+                    reconnectTimer = null;
+                }
             } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
                 isRealtimeSubscribed = false;
-                scheduleRealtimeReconnect(RECONNECT_DELAY_MS);
+                scheduleRealtimeReconnect(3000);
             }
         });
 }
@@ -4592,10 +4591,12 @@ init = async function () {
         }
     }).catch(() => {});
 
-    // 0.6초 후 1차 빠른 교차검증
+    // Realtime 미연결 시에만 3초 후 보조 동기화
     setTimeout(() => {
-        if (document.visibilityState === 'visible') triggerUltraFastSync(false);
-    }, 600);
+        if (document.visibilityState === 'visible' && !isRealtimeSubscribed) {
+            triggerUltraFastSync(true);
+        }
+    }, 3000);
 };
 
 document.addEventListener('visibilitychange', () => {
