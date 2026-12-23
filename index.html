@@ -2034,7 +2034,7 @@
 
     
         @media screen and (max-width: 768px) {
-            body, .container, .calendar-grid, .day-cell, .schedule-item, .name-badge, .task-text, .assignee-dropdown-btn {
+            body, .container, .calendar-grid, .day-cell, .name-badge, .task-text, .assignee-dropdown-btn {
                 -webkit-font-smoothing: antialiased;
                 -moz-osx-font-smoothing: grayscale;
                 text-rendering: optimizeSpeed;
@@ -2052,6 +2052,39 @@
                 z-index: 1200;
             }
         }
+
+    
+        #mobileScheduleActionBar {
+            display: none;
+            position: fixed;
+            z-index: 10000;
+            align-items: center;
+            gap: 10px;
+            background: #ffffff;
+            padding: 8px 14px;
+            border-radius: 12px;
+            border: 1px solid #cbd5e1;
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.25);
+        }
+        [data-theme="dark"] #mobileScheduleActionBar {
+            background: #252a32;
+            border-color: #475569;
+        }
+        #mobileScheduleActionBar.open {
+            display: flex;
+        }
+        #mobileScheduleActionBar button {
+            background: transparent;
+            border: none;
+            font-size: 20px;
+            line-height: 1;
+            padding: 4px 8px;
+            cursor: pointer;
+            border-radius: 6px;
+        }
+        #mobileScheduleActionBar .mob-copy { color: var(--copy-color); }
+        #mobileScheduleActionBar .mob-edit { color: var(--edit-color); }
+        #mobileScheduleActionBar .mob-del { color: #ff4d4f; }
 
     </style>
 </head>
@@ -2707,7 +2740,7 @@ async function init() {
             if (window.innerWidth > 768) return;
             if (e.target.closest('.item-actions')) return;
             e.stopPropagation();
-            openMobileScheduleActions(div);
+            openMobileScheduleActions(div, dateStr, index);
         });
 
         cell.appendChild(div);
@@ -3796,30 +3829,49 @@ async function init() {
 
         window.addEventListener('resize', applyMobileAutoFontFit);
 
+        let activeMobileTarget = null;
+
         function closeAllMobileScheduleActions() {
+            activeMobileTarget = null;
             document.querySelectorAll('.schedule-item.mobile-actions-open').forEach(el => {
                 el.classList.remove('mobile-actions-open');
-                const actions = el.querySelector('.item-actions');
-                if (actions) {
-                    actions.style.left = '';
-                    actions.style.top = '';
-                }
             });
+            const bar = document.getElementById('mobileScheduleActionBar');
+            if (bar) {
+                bar.classList.remove('open');
+                bar.style.left = '';
+                bar.style.top = '';
+            }
         }
 
-        function openMobileScheduleActions(itemEl) {
-            const alreadyOpen = itemEl.classList.contains('mobile-actions-open');
+        function mobileBarAction(actionType) {
+            if (!activeMobileTarget) return;
+            const { dateStr, index } = activeMobileTarget;
+            const fakeEvent = { stopPropagation: () => {} };
             closeAllMobileScheduleActions();
-            if (alreadyOpen) return;
+            if (actionType === 'copy') copyToForm(dateStr, index, fakeEvent);
+            else if (actionType === 'edit') startEdit(dateStr, index, fakeEvent);
+            else if (actionType === 'delete') deleteSchedule(dateStr, index, fakeEvent);
+        }
 
+        function openMobileScheduleActions(itemEl, dateStr, index) {
+            const isSame = activeMobileTarget &&
+                activeMobileTarget.dateStr === dateStr &&
+                activeMobileTarget.index === index;
+            closeAllMobileScheduleActions();
+            if (isSame) return;
+
+            activeMobileTarget = { dateStr, index, el: itemEl };
             itemEl.classList.add('mobile-actions-open');
-            const actions = itemEl.querySelector('.item-actions');
-            if (!actions) return;
 
+            const bar = document.getElementById('mobileScheduleActionBar');
+            if (!bar) return;
+
+            bar.classList.add('open');
             const rect = itemEl.getBoundingClientRect();
-            const actionsRect = actions.getBoundingClientRect();
-            const w = actionsRect.width || 128;
-            const h = actionsRect.height || 44;
+            const barRect = bar.getBoundingClientRect();
+            const w = barRect.width || 140;
+            const h = barRect.height || 46;
             const vw = window.innerWidth;
             const vh = window.innerHeight;
 
@@ -3830,13 +3882,13 @@ async function init() {
             }
             if (top < 8) top = 8;
 
-            actions.style.left = `${left}px`;
-            actions.style.top = `${top}px`;
+            bar.style.left = `${left}px`;
+            bar.style.top = `${top}px`;
         }
 
         document.addEventListener('click', (e) => {
             if (window.innerWidth > 768) return;
-            if (!e.target.closest('.schedule-item') && !e.target.closest('.item-actions')) {
+            if (!e.target.closest('.schedule-item') && !e.target.closest('#mobileScheduleActionBar') && !e.target.closest('.item-actions')) {
                 closeAllMobileScheduleActions();
             }
         });
@@ -4613,5 +4665,12 @@ window.addEventListener('online', () => {
     triggerUltraFastSync(true);
 });
 </script>
+
+    <div id="mobileScheduleActionBar" role="toolbar" aria-label="일정 작업">
+        <button type="button" class="mob-copy" title="복사" onclick="mobileBarAction('copy')">⎘</button>
+        <button type="button" class="mob-edit" title="수정" onclick="mobileBarAction('edit')">✎</button>
+        <button type="button" class="mob-del" title="삭제" onclick="mobileBarAction('delete')">✖</button>
+    </div>
+
 </body>
 </html>
