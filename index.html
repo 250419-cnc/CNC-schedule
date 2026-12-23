@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>월간 업무 일정표 (v3.1)</title>
+    <title>월간 업무 일정표 (v3.2)</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
     <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
@@ -3839,10 +3839,10 @@ async function init() {
             const vw = window.innerWidth;
             const vh = window.innerHeight;
 
-            let left = Math.min(Math.max(6, rect.right - w), vw - w - 6);
-            let top = rect.top - h - 4;
-            if (top < 6) {
-                top = Math.min(rect.bottom + 4, vh - h - 6);
+            let left = Math.min(Math.max(6, rect.left + (rect.width - w) / 2), vw - w - 6);
+            let top = rect.bottom + 4;
+            if (top + h > vh - 6) {
+                top = Math.max(6, rect.top - h - 4);
             }
 
             bar.style.left = `${Math.round(left)}px`;
