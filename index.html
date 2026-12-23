@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>월간 업무 일정표 (v2.9)</title>
+    <title>월간 업무 일정표 (v3.0)</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
     <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
@@ -1950,14 +1950,34 @@
 
     
         @media screen and (max-width: 768px) {
-            .schedule-item:hover .item-actions,
-            .schedule-item:active .item-actions {
-                opacity: 0;
-                visibility: hidden;
+            .schedule-item .item-actions {
+                display: none !important;
+                opacity: 0 !important;
+                visibility: hidden !important;
             }
             .schedule-item.mobile-actions-open .item-actions {
+                display: flex !important;
+                position: fixed !important;
+                z-index: 9999 !important;
+                gap: 12px !important;
+                background: #ffffff !important;
+                padding: 8px 12px !important;
+                border-radius: 10px !important;
+                border: 1px solid #cbd5e1 !important;
+                box-shadow: 0 10px 25px rgba(0, 0, 0, 0.22) !important;
                 opacity: 1 !important;
                 visibility: visible !important;
+                pointer-events: auto !important;
+            }
+            [data-theme="dark"] .schedule-item.mobile-actions-open .item-actions {
+                background: #252a32 !important;
+                border-color: #475569 !important;
+            }
+            .schedule-item.mobile-actions-open .action-icon {
+                font-size: 18px !important;
+                line-height: 1 !important;
+                padding: 2px 5px !important;
+                pointer-events: auto !important;
             }
         }
 
@@ -3798,18 +3818,15 @@ async function init() {
 
             const rect = itemEl.getBoundingClientRect();
             const actionsRect = actions.getBoundingClientRect();
+            const w = actionsRect.width || 128;
+            const h = actionsRect.height || 44;
             const vw = window.innerWidth;
             const vh = window.innerHeight;
 
-            let left = rect.right - (actionsRect.width || 110);
-            if (left < 8) left = Math.max(8, rect.left);
-            if (left + (actionsRect.width || 110) > vw - 8) {
-                left = vw - (actionsRect.width || 110) - 8;
-            }
-
-            let top = rect.bottom - 4;
-            if (top + (actionsRect.height || 40) > vh - 8) {
-                top = rect.top - (actionsRect.height || 40) - 4;
+            let left = Math.min(Math.max(8, rect.right - w), vw - w - 8);
+            let top = rect.bottom + 6;
+            if (top + h > vh - 8) {
+                top = rect.top - h - 6;
             }
             if (top < 8) top = 8;
 
@@ -4299,7 +4316,7 @@ function startFastPolling() {
     if (fastPollTimer) return;
     fastPollTimer = setInterval(async () => {
         if (document.visibilityState !== 'visible') return;
-        if (isSyncingFromDb || isUserTypingOrEditing()) return;
+        if (isSyncingFromDb || isUserTypingOrEditing() || document.querySelector('.schedule-item.mobile-actions-open')) return;
         const prevHash = getPlannerSnapshotHash();
         const ok = await loadFromSupabase({ schedulesOnly: true });
         if (ok && getPlannerSnapshotHash() !== prevHash && typeof renderAllCalendars === 'function') {
@@ -4342,7 +4359,7 @@ async function subscribeRealtime(forceRecreate = false) {
 
         clearTimeout(debounceTimer);
         debounceTimer = setTimeout(async () => {
-            if (isSyncingFromDb || isUserTypingOrEditing()) return;
+            if (isSyncingFromDb || isUserTypingOrEditing() || document.querySelector('.schedule-item.mobile-actions-open')) return;
             const prevHash = getPlannerSnapshotHash();
             const ok = await loadFromSupabase({
                 schedulesOnly: kind === 'schedules',
