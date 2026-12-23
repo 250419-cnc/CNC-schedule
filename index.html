@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>월간/연간 업무 일정표 (v2.4)</title>
+    <title>월간/연간 업무 일정표 (v2.5)</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
     <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
@@ -3888,22 +3888,28 @@ const CLIENT_INSTANCE_ID = (crypto && crypto.randomUUID)
     ? crypto.randomUUID()
     : ('client_' + Math.random().toString(36).slice(2) + '_' + Date.now());
 
-const FALLBACK_POLL_MS = 12000; // Realtime 미구독/지연 시 백업 폴링 (12초)
-const REALTIME_STALE_MS = 30000;
-const VISIBILITY_REFRESH_COOLDOWN_MS = 2500;
-const INITIAL_SYNC_RETRY_MS = 1500;
+// v2.5 극단적 저지연 동기화 설정
+const FAST_POLL_MS = 2500;          // 가시 상태 초고속 폴링 (2.5초)
+const SAVE_DEBOUNCE_MS = 10;        // 저장 배치 대기 (10ms)
+const BROADCAST_DEBOUNCE_MS = 10;   // Broadcast 수신 후 반영 대기 (10ms)
+const PG_DEBOUNCE_MS = 25;          // Postgres Changes 수신 후 반영 대기 (25ms)
+const QUERY_TIMEOUT_MS = 2200;      // 쿼리 타임아웃 (2.2초)
+const RECONNECT_DELAY_MS = 250;     // 재연결 대기 (0.25초)
+const VISIBILITY_COOLDOWN_MS = 400; // 탭 복귀/포커스 중복 방지 (0.4초)
 
 let sbClient = null;
 let realtimeChannel = null;
 let isSyncingFromDb = false;
 let reconnectTimer = null;
-let fallbackPollTimer = null;
+let fastPollTimer = null;
 let lastBroadcastReloadAt = 0;
 let lastRealtimeEventAt = 0;
 let lastVisibilityRefreshAt = 0;
 let isRealtimeSubscribed = false;
 let loadedMonthRanges = new Set();
 let pendingSyncPromise = null;
+let syncQueue = Promise.resolve();
+let lastServerSchedulesJson = null;
 
 function isSupabaseConfigured() {
     return Boolean(
@@ -3915,15 +3921,12 @@ function isSupabaseConfigured() {
 }
 
 function initSupabaseClient() {
-    if (!isSupabaseConfigured()) {
-        console.warn('Supabase 키가 아직 입력되지 않아 localStorage 모드로 동작합니다.');
-        return false;
-    }
+    if (!isSupabaseConfigured()) return false;
     if (!sbClient) {
         sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
             realtime: {
                 params: {
-                    eventsPerSecond: 30
+                    eventsPerSecond: 60
                 }
             }
         });
@@ -3969,11 +3972,40 @@ function getPlannerSnapshotHash() {
     });
 }
 
-function withTimeout(promise, ms = 4000) {
+function withTimeout(promise, ms = QUERY_TIMEOUT_MS) {
     return Promise.race([
         promise,
         new Promise((resolve) => setTimeout(() => resolve({ timedOut: true }), ms))
     ]);
+}
+
+function applyScheduleRowsToRange(rows, bounds, forceFull, isYearly) {
+    const rangeSchedules = {};
+    (rows || []).forEach(row => {
+        const key = normalizeDateKey(row.schedule_date);
+        if (!rangeSchedules[key]) rangeSchedules[key] = [];
+        rangeSchedules[key].push({
+            _id: row.id,
+            names: Array.isArray(row.names) ? row.names : (typeof row.names === 'string' ? row.names.split(',').map(s => s.trim()).filter(Boolean) : []),
+            task: row.task || '',
+            color: row.color || 'blue',
+            sort_order: row.sort_order ?? 0
+        });
+    });
+
+    if (forceFull || isYearly) {
+        schedules = rangeSchedules;
+    } else {
+        const nextSchedules = { ...(schedules || {}) };
+        Object.keys(nextSchedules).forEach(k => {
+            if (k >= bounds.startStr && k <= bounds.endStr) {
+                delete nextSchedules[k];
+            }
+        });
+        Object.assign(nextSchedules, rangeSchedules);
+        schedules = nextSchedules;
+        loadedMonthRanges.add(bounds.key);
+    }
 }
 
 async function loadFromSupabase(options = {}) {
@@ -3981,6 +4013,7 @@ async function loadFromSupabase(options = {}) {
     const includeSettings = options.includeSettings !== false;
     const includeHolidays = options.includeHolidays !== false;
     const forceFull = Boolean(options.forceFull);
+    const schedulesOnly = Boolean(options.schedulesOnly);
     const isYearly = (typeof currentTab !== 'undefined' && currentTab === 'yearly');
 
     const refDate = (typeof currentDate !== 'undefined' && currentDate instanceof Date) ? currentDate : new Date();
@@ -4010,13 +4043,26 @@ async function loadFromSupabase(options = {}) {
                     .lte('schedule_date', `${y}-12-31`);
             }
 
+            if (schedulesOnly) {
+                const schedRes = await withTimeout(schedQuery, QUERY_TIMEOUT_MS);
+                if (!schedRes || schedRes.timedOut || schedRes.error) return false;
+                const serialized = JSON.stringify(schedRes.data || []);
+                if (serialized === lastServerSchedulesJson && !forceFull) {
+                    return true;
+                }
+                lastServerSchedulesJson = serialized;
+                applyScheduleRowsToRange(schedRes.data || [], bounds, forceFull, isYearly);
+                localStorage.setItem('monthlyPlannerData', JSON.stringify(schedules));
+                return true;
+            }
+
             const promises = [
-                withTimeout(schedQuery, 4500),
+                withTimeout(schedQuery, QUERY_TIMEOUT_MS),
                 includeHolidays
-                    ? withTimeout(sbClient.from('custom_holidays').select('holiday_date, name'), 3500)
+                    ? withTimeout(sbClient.from('custom_holidays').select('holiday_date, name'), QUERY_TIMEOUT_MS)
                     : Promise.resolve({ data: null, error: null }),
                 includeSettings
-                    ? withTimeout(sbClient.from('planner_settings').select('id, palette, legends').eq('id', 'default').maybeSingle(), 3500)
+                    ? withTimeout(sbClient.from('planner_settings').select('id, palette, legends').eq('id', 'default').maybeSingle(), QUERY_TIMEOUT_MS)
                     : Promise.resolve({ data: null, error: null })
             ];
 
@@ -4026,32 +4072,8 @@ async function loadFromSupabase(options = {}) {
             if (holRes && holRes.error) throw holRes.error;
             if (setRes && setRes.error) throw setRes.error;
 
-            const rangeSchedules = {};
-            (schedRes.data || []).forEach(row => {
-                const key = normalizeDateKey(row.schedule_date);
-                if (!rangeSchedules[key]) rangeSchedules[key] = [];
-                rangeSchedules[key].push({
-                    _id: row.id,
-                    names: Array.isArray(row.names) ? row.names : (typeof row.names === 'string' ? row.names.split(',').map(s => s.trim()).filter(Boolean) : []),
-                    task: row.task || '',
-                    color: row.color || 'blue',
-                    sort_order: row.sort_order ?? 0
-                });
-            });
-
-            if (forceFull || isYearly) {
-                schedules = rangeSchedules;
-            } else {
-                const nextSchedules = { ...(schedules || {}) };
-                Object.keys(nextSchedules).forEach(k => {
-                    if (k >= bounds.startStr && k <= bounds.endStr) {
-                        delete nextSchedules[k];
-                    }
-                });
-                Object.assign(nextSchedules, rangeSchedules);
-                schedules = nextSchedules;
-                loadedMonthRanges.add(bounds.key);
-            }
+            lastServerSchedulesJson = JSON.stringify(schedRes.data || []);
+            applyScheduleRowsToRange(schedRes.data || [], bounds, forceFull, isYearly);
             localStorage.setItem('monthlyPlannerData', JSON.stringify(schedules));
 
             if (includeHolidays && holRes && !holRes.timedOut && Array.isArray(holRes.data)) {
@@ -4077,7 +4099,6 @@ async function loadFromSupabase(options = {}) {
             }
             return true;
         } catch (err) {
-            console.warn('Supabase 불러오기 지연/오류:', err);
             return false;
         } finally {
             isSyncingFromDb = false;
@@ -4090,9 +4111,9 @@ async function loadFromSupabase(options = {}) {
 }
 
 async function broadcastUpdate(kind, meta = {}) {
-    if (!initSupabaseClient() || !realtimeChannel || !isRealtimeSubscribed) return;
+    if (!initSupabaseClient() || !realtimeChannel) return;
     try {
-        await realtimeChannel.send({
+        realtimeChannel.send({
             type: 'broadcast',
             event: 'planner_sync',
             payload: {
@@ -4102,9 +4123,7 @@ async function broadcastUpdate(kind, meta = {}) {
                 ts: Date.now()
             }
         });
-    } catch (err) {
-        console.warn('Broadcast 전송 실패:', err);
-    }
+    } catch (err) {}
 }
 
 function flattenSchedulesMap(schedMap) {
@@ -4126,116 +4145,133 @@ function flattenSchedulesMap(schedMap) {
     return map;
 }
 
+function enqueueSync(fn) {
+    syncQueue = syncQueue.then(fn, fn);
+    return syncQueue;
+}
+
 async function syncSchedulesToSupabase() {
     localStorage.setItem('monthlyPlannerData', JSON.stringify(schedules));
     if (!initSupabaseClient() || isSyncingFromDb) return;
 
-    try {
-        const prevCached = JSON.parse(localStorage.getItem('monthlyPlannerLastSyncedSchedules') || '{}');
-        const prevById = flattenSchedulesMap(prevCached);
+    return enqueueSync(async () => {
+        try {
+            const prevCached = JSON.parse(localStorage.getItem('monthlyPlannerLastSyncedSchedules') || '{}');
+            const prevById = flattenSchedulesMap(prevCached);
 
-        const upsertRows = [];
-        const activeIds = new Set();
-        const nowIso = new Date().toISOString();
+            const upsertRows = [];
+            const activeIds = new Set();
+            const nowIso = new Date().toISOString();
 
-        Object.keys(schedules).sort().forEach(dateStr => {
-            (schedules[dateStr] || []).forEach((item, idx) => {
-                const payload = {
-                    schedule_date: dateStr,
-                    names: item.names || [],
-                    task: item.task || '',
-                    color: item.color || 'blue',
-                    sort_order: idx,
-                    updated_at: nowIso
-                };
-                if (item._id) {
-                    payload.id = item._id;
-                    activeIds.add(item._id);
-                    const prev = prevById.get(item._id);
-                    const changed = !prev ||
-                        prev.schedule_date !== payload.schedule_date ||
-                        JSON.stringify(prev.names) !== JSON.stringify(payload.names) ||
-                        prev.task !== payload.task ||
-                        prev.color !== payload.color ||
-                        prev.sort_order !== payload.sort_order;
-                    if (changed) upsertRows.push(payload);
-                } else {
-                    upsertRows.push(payload);
-                }
-            });
-        });
-
-        const deleteIds = [];
-        prevById.forEach((_, id) => {
-            if (!activeIds.has(id)) deleteIds.push(id);
-        });
-
-        if (deleteIds.length > 0) {
-            const { error: delErr } = await sbClient.from('schedules').delete().in('id', deleteIds);
-            if (delErr) throw delErr;
-        }
-
-        if (upsertRows.length > 0) {
-            const { data: upserted, error: upsErr } = await sbClient
-                .from('schedules')
-                .upsert(upsertRows, { onConflict: 'id' })
-                .select('id, schedule_date, sort_order');
-            if (upsErr) throw upsErr;
-
-            if (Array.isArray(upserted)) {
-                const byDateOrder = new Map();
-                upserted.forEach(r => byDateOrder.set(`${normalizeDateKey(r.schedule_date)}#${r.sort_order}`, r.id));
-                Object.keys(schedules).forEach(dateStr => {
-                    (schedules[dateStr] || []).forEach((item, idx) => {
-                        const matchedId = byDateOrder.get(`${dateStr}#${idx}`);
-                        if (matchedId && !item._id) item._id = matchedId;
-                    });
+            Object.keys(schedules).sort().forEach(dateStr => {
+                (schedules[dateStr] || []).forEach((item, idx) => {
+                    const payload = {
+                        schedule_date: dateStr,
+                        names: item.names || [],
+                        task: item.task || '',
+                        color: item.color || 'blue',
+                        sort_order: idx,
+                        updated_at: nowIso
+                    };
+                    if (item._id) {
+                        payload.id = item._id;
+                        activeIds.add(item._id);
+                        const prev = prevById.get(item._id);
+                        const changed = !prev ||
+                            prev.schedule_date !== payload.schedule_date ||
+                            JSON.stringify(prev.names) !== JSON.stringify(payload.names) ||
+                            prev.task !== payload.task ||
+                            prev.color !== payload.color ||
+                            prev.sort_order !== payload.sort_order;
+                        if (changed) upsertRows.push(payload);
+                    } else {
+                        upsertRows.push(payload);
+                    }
                 });
-            }
-        }
+            });
 
-        localStorage.setItem('monthlyPlannerData', JSON.stringify(schedules));
-        localStorage.setItem('monthlyPlannerLastSyncedSchedules', JSON.stringify(schedules));
-        await broadcastUpdate('schedules', { deleted: deleteIds.length, upserted: upsertRows.length });
-    } catch (err) {
-        console.error('Supabase 일정 증분 저장 오류:', err);
-        if (typeof showToast === 'function') showToast('⚠️ <b>일정 DB 저장 실패</b>');
-    }
+            const deleteIds = [];
+            prevById.forEach((_, id) => {
+                if (!activeIds.has(id)) deleteIds.push(id);
+            });
+
+            const ops = [];
+            if (deleteIds.length > 0) {
+                ops.push(sbClient.from('schedules').delete().in('id', deleteIds));
+            }
+            if (upsertRows.length > 0) {
+                ops.push(
+                    sbClient
+                        .from('schedules')
+                        .upsert(upsertRows, { onConflict: 'id' })
+                        .select('id, schedule_date, sort_order')
+                );
+            }
+
+            if (ops.length > 0) {
+                const results = await Promise.all(ops);
+                const upsertRes = deleteIds.length > 0 ? results[1] : results[0];
+                const delRes = deleteIds.length > 0 ? results[0] : null;
+                if (delRes && delRes.error) throw delRes.error;
+                if (upsertRes && upsertRes.error) throw upsertRes.error;
+
+                if (upsertRes && Array.isArray(upsertRes.data)) {
+                    const byDateOrder = new Map();
+                    upsertRes.data.forEach(r => byDateOrder.set(`${normalizeDateKey(r.schedule_date)}#${r.sort_order}`, r.id));
+                    Object.keys(schedules).forEach(dateStr => {
+                        (schedules[dateStr] || []).forEach((item, idx) => {
+                            const matchedId = byDateOrder.get(`${dateStr}#${idx}`);
+                            if (matchedId && !item._id) item._id = matchedId;
+                        });
+                    });
+                }
+            }
+
+            localStorage.setItem('monthlyPlannerData', JSON.stringify(schedules));
+            localStorage.setItem('monthlyPlannerLastSyncedSchedules', JSON.stringify(schedules));
+            lastServerSchedulesJson = null;
+            await broadcastUpdate('schedules', { deleted: deleteIds.length, upserted: upsertRows.length });
+        } catch (err) {
+            console.error('Supabase 일정 증분 저장 오류:', err);
+        }
+    });
 }
 
 async function syncHolidaysToSupabase() {
     localStorage.setItem('monthlyPlannerCustomHolidays', JSON.stringify(customHolidays));
     if (!initSupabaseClient() || isSyncingFromDb) return;
 
-    try {
-        const prevHolidays = JSON.parse(localStorage.getItem('monthlyPlannerLastSyncedHolidays') || '{}');
-        const currentDates = new Set(Object.keys(customHolidays));
-        const deletedDates = Object.keys(prevHolidays).filter(d => !currentDates.has(d));
+    return enqueueSync(async () => {
+        try {
+            const prevHolidays = JSON.parse(localStorage.getItem('monthlyPlannerLastSyncedHolidays') || '{}');
+            const currentDates = new Set(Object.keys(customHolidays));
+            const deletedDates = Object.keys(prevHolidays).filter(d => !currentDates.has(d));
 
-        const upsertRows = Object.keys(customHolidays)
-            .filter(d => prevHolidays[d] !== customHolidays[d])
-            .map(dateStr => ({
-                holiday_date: dateStr,
-                name: customHolidays[dateStr]
-            }));
+            const upsertRows = Object.keys(customHolidays)
+                .filter(d => prevHolidays[d] !== customHolidays[d])
+                .map(dateStr => ({
+                    holiday_date: dateStr,
+                    name: customHolidays[dateStr]
+                }));
 
-        if (deletedDates.length > 0) {
-            const { error: delErr } = await sbClient.from('custom_holidays').delete().in('holiday_date', deletedDates);
-            if (delErr) throw delErr;
+            const ops = [];
+            if (deletedDates.length > 0) {
+                ops.push(sbClient.from('custom_holidays').delete().in('holiday_date', deletedDates));
+            }
+            if (upsertRows.length > 0) {
+                ops.push(sbClient.from('custom_holidays').upsert(upsertRows, { onConflict: 'holiday_date' }));
+            }
+            if (ops.length > 0) {
+                const results = await Promise.all(ops);
+                for (const r of results) if (r.error) throw r.error;
+            }
+
+            localStorage.setItem('monthlyPlannerLastSyncedHolidays', JSON.stringify(customHolidays));
+            await broadcastUpdate('holidays');
+        } catch (err) {
+            console.error('Supabase 공휴일 증분 저장 오류:', err);
         }
-        if (upsertRows.length > 0) {
-            const { error: upsErr } = await sbClient
-                .from('custom_holidays')
-                .upsert(upsertRows, { onConflict: 'holiday_date' });
-            if (upsErr) throw upsErr;
-        }
-
-        localStorage.setItem('monthlyPlannerLastSyncedHolidays', JSON.stringify(customHolidays));
-        await broadcastUpdate('holidays');
-    } catch (err) {
-        console.error('Supabase 공휴일 증분 저장 오류:', err);
-        if (typeof showToast === 'function') showToast('⚠️ <b>공휴일 DB 저장 실패</b>');
-    }
+    });
 }
 
 async function syncSettingsToSupabase() {
@@ -4243,47 +4279,46 @@ async function syncSettingsToSupabase() {
     localStorage.setItem('monthlyPlannerLegends', JSON.stringify(colorLegends));
     if (!initSupabaseClient() || isSyncingFromDb) return;
 
-    try {
-        const { error } = await sbClient
-            .from('planner_settings')
-            .upsert({
-                id: 'default',
-                palette,
-                legends: colorLegends,
-                updated_at: new Date().toISOString()
-            });
-        if (error) throw error;
-        await broadcastUpdate('settings');
-    } catch (err) {
-        console.error('Supabase 설정 저장 오류:', err);
+    return enqueueSync(async () => {
+        try {
+            const { error } = await sbClient
+                .from('planner_settings')
+                .upsert({
+                    id: 'default',
+                    palette,
+                    legends: colorLegends,
+                    updated_at: new Date().toISOString()
+                });
+            if (error) throw error;
+            await broadcastUpdate('settings');
+        } catch (err) {}
+    });
+}
+
+function stopFastPolling() {
+    if (fastPollTimer) {
+        clearInterval(fastPollTimer);
+        fastPollTimer = null;
     }
 }
 
-function stopFallbackPolling() {
-    if (fallbackPollTimer) {
-        clearInterval(fallbackPollTimer);
-        fallbackPollTimer = null;
-    }
-}
-
-function startFallbackPolling() {
-    if (fallbackPollTimer) return;
-    fallbackPollTimer = setInterval(async () => {
+function startFastPolling() {
+    if (fastPollTimer) return;
+    fastPollTimer = setInterval(async () => {
         if (document.visibilityState !== 'visible') return;
         if (isSyncingFromDb || isUserTypingOrEditing()) return;
         const prevHash = getPlannerSnapshotHash();
-        const ok = await loadFromSupabase({ includeSettings: false, includeHolidays: false });
+        const ok = await loadFromSupabase({ schedulesOnly: true });
         if (ok && getPlannerSnapshotHash() !== prevHash && typeof renderAllCalendars === 'function') {
             localStorage.setItem('monthlyPlannerLastSyncedSchedules', JSON.stringify(schedules));
             renderAllCalendars();
             if (currentTab === 'holiday' && typeof renderHolidayList === 'function') renderHolidayList();
-            showToast('🔄 <b>최신 일정이 동기화되었습니다.</b>');
         }
-    }, FALLBACK_POLL_MS);
+    }, FAST_POLL_MS);
 }
 
-function scheduleRealtimeReconnect(delayMs = 800) {
-    startFallbackPolling();
+function scheduleRealtimeReconnect(delayMs = RECONNECT_DELAY_MS) {
+    startFastPolling();
     if (reconnectTimer) return;
     reconnectTimer = setTimeout(async () => {
         reconnectTimer = null;
@@ -4308,7 +4343,7 @@ async function subscribeRealtime(forceRecreate = false) {
     const scheduleReload = (fromBroadcast = false, kind = 'schedules') => {
         if (fromBroadcast) {
             lastBroadcastReloadAt = Date.now();
-        } else if (Date.now() - lastBroadcastReloadAt < 250) {
+        } else if (Date.now() - lastBroadcastReloadAt < 80) {
             return;
         }
 
@@ -4317,6 +4352,7 @@ async function subscribeRealtime(forceRecreate = false) {
             if (isSyncingFromDb || isUserTypingOrEditing()) return;
             const prevHash = getPlannerSnapshotHash();
             const ok = await loadFromSupabase({
+                schedulesOnly: kind === 'schedules',
                 includeSettings: kind === 'settings',
                 includeHolidays: kind === 'holidays'
             });
@@ -4325,15 +4361,14 @@ async function subscribeRealtime(forceRecreate = false) {
                 localStorage.setItem('monthlyPlannerLastSyncedHolidays', JSON.stringify(customHolidays));
                 if (typeof renderAllCalendars === 'function') renderAllCalendars();
                 if (currentTab === 'holiday' && typeof renderHolidayList === 'function') renderHolidayList();
-                if (typeof showToast === 'function') showToast('🔄 <b>팀원 변경사항이 반영되었습니다.</b>');
             }
-        }, fromBroadcast ? 20 : 80);
+        }, fromBroadcast ? BROADCAST_DEBOUNCE_MS : PG_DEBOUNCE_MS);
     };
 
     realtimeChannel = sbClient
-        .channel('planner-realtime', {
+        .channel('planner-realtime-v25', {
             config: {
-                broadcast: { self: false }
+                broadcast: { self: false, ack: false }
             }
         })
         .on('broadcast', { event: 'planner_sync' }, (msg) => {
@@ -4358,16 +4393,14 @@ async function subscribeRealtime(forceRecreate = false) {
             if (status === 'SUBSCRIBED') {
                 isRealtimeSubscribed = true;
                 markRealtimeAlive();
-                stopFallbackPolling();
-                // 구독 완료 직후 한 번 더 스냅샷을 맞춰 초기 누락 방지
-                loadFromSupabase({ includeSettings: false, includeHolidays: false }).then((ok) => {
+                loadFromSupabase({ schedulesOnly: true }).then((ok) => {
                     if (ok && !isUserTypingOrEditing() && typeof renderAllCalendars === 'function') {
                         renderAllCalendars();
                     }
                 });
             } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
                 isRealtimeSubscribed = false;
-                scheduleRealtimeReconnect(800);
+                scheduleRealtimeReconnect(RECONNECT_DELAY_MS);
             }
         });
 }
@@ -4379,7 +4412,7 @@ saveData = function () {
     clearTimeout(_schedSyncTimer);
     _schedSyncTimer = setTimeout(() => {
         syncSchedulesToSupabase();
-    }, 30);
+    }, SAVE_DEBOUNCE_MS);
 };
 
 let _holSyncTimer = null;
@@ -4389,7 +4422,7 @@ saveCustomHolidays = function () {
     clearTimeout(_holSyncTimer);
     _holSyncTimer = setTimeout(() => {
         syncHolidaysToSupabase();
-    }, 30);
+    }, SAVE_DEBOUNCE_MS);
 };
 
 const _origSaveLegends = saveLegends;
@@ -4403,25 +4436,26 @@ changeMonth = async function (delta) {
     await _origChangeMonth(delta);
     const bounds = getMonthRangeBounds(currentDate.getFullYear(), currentDate.getMonth(), 1);
     if (!loadedMonthRanges.has(bounds.key) || currentTab === 'yearly') {
-        loadFromSupabase({ includeSettings: false, includeHolidays: false }).then((ok) => {
+        loadFromSupabase({ schedulesOnly: true }).then((ok) => {
             if (ok && !isUserTypingOrEditing()) renderAllCalendars();
         });
     }
 };
 
-async function triggerFastReconnectSync(forceSubscribe = true) {
+async function triggerUltraFastSync(forceSubscribe = false) {
     const now = Date.now();
-    if (now - lastVisibilityRefreshAt < VISIBILITY_REFRESH_COOLDOWN_MS) return;
+    if (now - lastVisibilityRefreshAt < VISIBILITY_COOLDOWN_MS) return;
     lastVisibilityRefreshAt = now;
 
     if (!initSupabaseClient()) return;
 
     const prevHash = getPlannerSnapshotHash();
-    const subPromise = forceSubscribe ? subscribeRealtime(true) : subscribeRealtime(false);
-    const loadPromise = loadFromSupabase({ includeSettings: false, includeHolidays: false });
-
-    const [loaded] = await Promise.all([loadPromise, subPromise]);
-    if (loaded && getPlannerSnapshotHash() !== prevHash && typeof renderAllCalendars === 'function') {
+    const loadPromise = loadFromSupabase({ schedulesOnly: true });
+    if (forceSubscribe || !isRealtimeSubscribed) {
+        subscribeRealtime(true);
+    }
+    const ok = await loadPromise;
+    if (ok && getPlannerSnapshotHash() !== prevHash && typeof renderAllCalendars === 'function') {
         localStorage.setItem('monthlyPlannerLastSyncedSchedules', JSON.stringify(schedules));
         renderAllCalendars();
         if (currentTab === 'holiday' && typeof renderHolidayList === 'function') renderHolidayList();
@@ -4431,11 +4465,11 @@ async function triggerFastReconnectSync(forceSubscribe = true) {
 const _origInit = init;
 init = async function () {
     await _origInit();
-    // 1차: 즉시 DB 로드 + Realtime 구독 병렬 실행
-    const [loaded] = await Promise.all([
-        loadFromSupabase({ includeSettings: true, includeHolidays: true }),
-        subscribeRealtime()
-    ]);
+    startFastPolling();
+
+    // 즉시 병렬 시작 (한쪽이 늦어도 다른 쪽을 막지 않음)
+    subscribeRealtime();
+    const loaded = await loadFromSupabase({ includeSettings: true, includeHolidays: true });
     if (loaded) {
         localStorage.setItem('monthlyPlannerLastSyncedSchedules', JSON.stringify(schedules));
         localStorage.setItem('monthlyPlannerLastSyncedHolidays', JSON.stringify(customHolidays));
@@ -4444,38 +4478,30 @@ init = async function () {
         renderAllCalendars();
     }
 
-    // 2차: 연결 직후 핸드셰이크/DNS 지연 대비 짧은 재확인 (1.5초 후 1회)
-    setTimeout(async () => {
-        if (document.visibilityState !== 'visible') return;
-        const prevHash = getPlannerSnapshotHash();
-        const ok = await loadFromSupabase({ includeSettings: false, includeHolidays: false });
-        if (ok && getPlannerSnapshotHash() !== prevHash && typeof renderAllCalendars === 'function') {
-            renderAllCalendars();
-        }
-        if (!isRealtimeSubscribed) {
-            await subscribeRealtime(true);
-            startFallbackPolling();
-        }
-    }, INITIAL_SYNC_RETRY_MS);
+    // 0.6초 후 1차 빠른 교차검증
+    setTimeout(() => {
+        if (document.visibilityState === 'visible') triggerUltraFastSync(false);
+    }, 600);
 };
 
-document.addEventListener('visibilitychange', async () => {
+document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
-        stopFallbackPolling();
+        stopFastPolling();
         return;
     }
-    const stale = !isRealtimeSubscribed || (Date.now() - lastRealtimeEventAt > REALTIME_STALE_MS);
-    await triggerFastReconnectSync(stale);
+    startFastPolling();
+    triggerUltraFastSync(!isRealtimeSubscribed);
 });
 
-window.addEventListener('focus', async () => {
-    if (document.visibilityState !== 'visible') return;
-    const stale = !isRealtimeSubscribed || (Date.now() - lastRealtimeEventAt > REALTIME_STALE_MS);
-    if (stale) await triggerFastReconnectSync(true);
+window.addEventListener('focus', () => {
+    if (document.visibilityState === 'visible') {
+        triggerUltraFastSync(!isRealtimeSubscribed);
+    }
 });
 
-window.addEventListener('online', async () => {
-    await triggerFastReconnectSync(true);
+window.addEventListener('online', () => {
+    startFastPolling();
+    triggerUltraFastSync(true);
 });
 </script>
 </body>
