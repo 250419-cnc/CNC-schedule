@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>월간/연간 업무 일정표 (v2.6)</title>
+    <title>월간 업무 일정표 (v2.7)</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
     <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
@@ -1074,7 +1074,7 @@
             #monthlyView,
             #monthlyListView,
             #yearlyView,
-            #holidayConfigView,
+            
             #statsGlobalContainer,
             .toast-container {
                 display: none !important;
@@ -2022,9 +2022,6 @@
             <div class="tabs">
                 <button class="tab-btn active" id="tabMonthly" onclick="switchTab('monthly')">월간 캘린더</button>
                 <button class="tab-btn" id="tabMonthlyList" onclick="switchTab('monthlyList')">월별 목록</button>
-                <button class="tab-btn" id="tabYearly" onclick="switchTab('yearly')">연간 모아보기</button>
-                <button class="tab-btn" id="tabHoliday" onclick="switchTab('holiday')">공휴일 관리</button>
-
                 <div style="flex-grow: 1;"></div>
                 <button onclick="toggleDarkMode()" id="darkModeBtn" title="다크모드 전환"
                     style="background: transparent; border: none; font-size: 22px; cursor: pointer; padding: 0 10px; transition: transform 0.2s;">🌙</button>
@@ -2160,33 +2157,6 @@
         </div>
 
         <div id="monthlyListView" style="display: none;"></div>
-
-        <div id="yearlyView" style="display: none;">
-            <div class="yearly-timeline-container" id="yearlyGrid"></div>
-        </div>
-
-        <div id="holidayConfigView" style="display: none;">
-            <div class="holiday-manager-container">
-                <h3>📌 추가 기념일 및 일정 설정</h3>
-                <div class="holiday-input-area">
-                    <input type="date" id="customHolidayDate" required>
-                    <input type="text" id="customHolidayName" placeholder="기념일 이름 입력 (예: 회사 창립기념일)" required>
-                    <button id="holidaySubmitBtn" class="btn-holiday-add" onclick="processCustomHoliday()">등록하기</button>
-                    <button id="holidayCancelBtn" class="btn-holiday-cancel" onclick="cancelHolidayEdit()">수정
-                        취소</button>
-                </div>
-                <table class="holiday-list-table">
-                    <thead>
-                        <tr>
-                            <th style="width:25%">날짜</th>
-                            <th style="width:55%">기념일 이름</th>
-                            <th style="width:20%; text-align:center;">관리</th>
-                        </tr>
-                    </thead>
-                    <tbody id="holidayTableBody"></tbody>
-                </table>
-            </div>
-        </div>
 
         <div id="print-list-view" class="print-only"></div>
 
@@ -2476,13 +2446,13 @@ async function init() {
         async function loadHolidaysAndRender() {
             await fetchHolidays(currentDate.getFullYear());
             renderAllCalendars();
-            if (currentTab === 'holiday') renderHolidayList();
+            
         }
 
         function renderAllCalendars() {
             if (currentTab === 'monthly') renderCalendar();
             else if (currentTab === 'monthlyList') renderMonthlyList();
-            else if (currentTab === 'yearly') renderYearlyCalendar();
+            
 
             updateStats(); // 렌더링 시 통계 자동 업데이트
             applyMobileAutoFontFit();
@@ -2499,49 +2469,34 @@ async function init() {
 
         // 🌟 탭 제어 (통계 영역 자동 표시 추가)
         function switchTab(tabName) {
+            if (tabName !== 'monthly' && tabName !== 'monthlyList') tabName = 'monthly';
             currentTab = tabName;
             document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
 
             document.getElementById('monthlyView').style.display = 'none';
             document.getElementById('monthlyListView').style.display = 'none';
-            document.getElementById('yearlyView').style.display = 'none';
-            document.getElementById('holidayConfigView').style.display = 'none';
 
-            // 🌟 '월별 목록'과 '연간 모아보기' 탭에서만 통계 영역을 표시합니다.
-            const showStats = (tabName === 'monthlyList' || tabName === 'yearly');
+            const showStats = (tabName === 'monthlyList');
             document.getElementById('statsGlobalContainer').style.display = showStats ? 'block' : 'none';
 
-            const tabMap = { 'monthly': 'tabMonthly', 'monthlyList': 'tabMonthlyList', 'yearly': 'tabYearly', 'holiday': 'tabHoliday' };
-            document.getElementById(tabMap[tabName]).classList.add('active');
+            const tabMap = { 'monthly': 'tabMonthly', 'monthlyList': 'tabMonthlyList' };
+            const activeTabEl = document.getElementById(tabMap[tabName]);
+            if (activeTabEl) activeTabEl.classList.add('active');
 
             const printBtn = document.getElementById('printBtn');
             if (printBtn) printBtn.style.display = tabName === 'monthly' ? 'inline-block' : 'none';
 
-            if (tabName === 'monthly' || tabName === 'monthlyList') {
-                document.getElementById('scheduleInputBlock').style.display = 'block';
-                document.querySelectorAll('.month-control').forEach(el => el.style.display = '');
-                document.getElementById('btnToday').style.display = tabName === 'monthly' ? '' : 'none';
+            document.getElementById('scheduleInputBlock').style.display = 'block';
+            document.querySelectorAll('.month-control').forEach(el => el.style.display = '');
+            document.getElementById('btnToday').style.display = tabName === 'monthly' ? '' : 'none';
 
-                if (tabName === 'monthly') {
-                    document.getElementById('monthlyView').style.display = 'block';
-                    renderCalendar();
-                    // 월간 캘린더에서는 통계 업데이트를 호출하지 않습니다.
-                } else {
-                    document.getElementById('monthlyListView').style.display = 'block';
-                    renderMonthlyList();
-                    updateStats(); // 목록 탭에서만 통계 업데이트
-                }
-            } else if (tabName === 'yearly') {
-                document.getElementById('yearlyView').style.display = 'block';
-                document.getElementById('scheduleInputBlock').style.display = 'block';
-                document.querySelectorAll('.month-control').forEach(el => el.style.display = 'none');
-                document.getElementById('btnToday').style.display = 'none';
-                renderYearlyCalendar();
-                updateStats(); // 연간 탭에서 통계 업데이트
-            } else if (tabName === 'holiday') {
-                document.getElementById('holidayConfigView').style.display = 'block';
-                document.getElementById('scheduleInputBlock').style.display = 'none';
-                renderHolidayList();
+            if (tabName === 'monthly') {
+                document.getElementById('monthlyView').style.display = 'block';
+                renderCalendar();
+            } else {
+                document.getElementById('monthlyListView').style.display = 'block';
+                renderMonthlyList();
+                updateStats();
             }
         }
 
@@ -3166,10 +3121,8 @@ async function init() {
         // 1. 내보내기 버튼 클릭 시 모달 열기
         function exportData() {
             const sortedDates = Object.keys(schedules);
-            const sortedHolidays = Object.keys(customHolidays);
-
             // 데이터가 아무것도 없으면 튕겨내기
-            if (sortedDates.length === 0 && sortedHolidays.length === 0) {
+            if (sortedDates.length === 0) {
                 alert("내보낼 데이터가 없습니다.");
                 return;
             }
@@ -3333,7 +3286,7 @@ async function init() {
                             showToast(`⚠️ <b>추가할 데이터가 없습니다.</b>`);
                         } else {
                             isUnsaved = true; saveData(); saveCustomHolidays(); renderAllCalendars();
-                            if (currentTab === 'holiday') renderHolidayList();
+                            
                             showToast(`✅ <b>엑셀 데이터(일정+공휴일+설정) 불러오기 완료</b>`);
                         }
                     } catch (error) {
@@ -4058,9 +4011,7 @@ async function loadFromSupabase(options = {}) {
 
             const promises = [
                 withTimeout(schedQuery, QUERY_TIMEOUT_MS),
-                includeHolidays
-                    ? withTimeout(sbClient.from('custom_holidays').select('holiday_date, name'), QUERY_TIMEOUT_MS)
-                    : Promise.resolve({ data: null, error: null }),
+                Promise.resolve({ data: null, error: null }),
                 includeSettings
                     ? withTimeout(sbClient.from('planner_settings').select('id, palette, legends').eq('id', 'default').maybeSingle(), QUERY_TIMEOUT_MS)
                     : Promise.resolve({ data: null, error: null })
@@ -4312,7 +4263,7 @@ function startFastPolling() {
         if (ok && getPlannerSnapshotHash() !== prevHash && typeof renderAllCalendars === 'function') {
             localStorage.setItem('monthlyPlannerLastSyncedSchedules', JSON.stringify(schedules));
             renderAllCalendars();
-            if (currentTab === 'holiday' && typeof renderHolidayList === 'function') renderHolidayList();
+            
         }
     }, FAST_POLL_MS);
 }
@@ -4360,13 +4311,13 @@ async function subscribeRealtime(forceRecreate = false) {
                 localStorage.setItem('monthlyPlannerLastSyncedSchedules', JSON.stringify(schedules));
                 localStorage.setItem('monthlyPlannerLastSyncedHolidays', JSON.stringify(customHolidays));
                 if (typeof renderAllCalendars === 'function') renderAllCalendars();
-                if (currentTab === 'holiday' && typeof renderHolidayList === 'function') renderHolidayList();
+                
             }
         }, fromBroadcast ? BROADCAST_DEBOUNCE_MS : PG_DEBOUNCE_MS);
     };
 
     realtimeChannel = sbClient
-        .channel('planner-realtime-v26', {
+        .channel('planner-realtime-v27', {
             config: {
                 broadcast: { self: false, ack: false }
             }
@@ -4381,10 +4332,7 @@ async function subscribeRealtime(forceRecreate = false) {
             markRealtimeAlive();
             scheduleReload(false, 'schedules');
         })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'custom_holidays' }, () => {
-            markRealtimeAlive();
-            scheduleReload(false, 'holidays');
-        })
+
         .on('postgres_changes', { event: '*', schema: 'public', table: 'planner_settings' }, () => {
             markRealtimeAlive();
             scheduleReload(false, 'settings');
@@ -4435,7 +4383,7 @@ const _origChangeMonth = changeMonth;
 changeMonth = async function (delta) {
     await _origChangeMonth(delta);
     const bounds = getMonthRangeBounds(currentDate.getFullYear(), currentDate.getMonth(), 1);
-    if (!loadedMonthRanges.has(bounds.key) || currentTab === 'yearly') {
+    if (!loadedMonthRanges.has(bounds.key)) {
         loadFromSupabase({ schedulesOnly: true }).then((ok) => {
             if (ok && !isUserTypingOrEditing()) renderAllCalendars();
         });
@@ -4458,7 +4406,7 @@ async function triggerUltraFastSync(forceSubscribe = false) {
     if (ok && getPlannerSnapshotHash() !== prevHash && typeof renderAllCalendars === 'function') {
         localStorage.setItem('monthlyPlannerLastSyncedSchedules', JSON.stringify(schedules));
         renderAllCalendars();
-        if (currentTab === 'holiday' && typeof renderHolidayList === 'function') renderHolidayList();
+        
     }
 }
 
