@@ -3142,10 +3142,12 @@ async function init() {
                 const wb = XLSX.utils.book_new();
 
                 // 1. 업무 일정 시트
-                const scheduleData = [["날짜", "담당자", "작업 내용", "색상"]];
+                const scheduleData = [["날짜", "작업자", "담당자", "작업 내용"]];
                 Object.keys(schedules).sort().forEach(date => {
                     schedules[date].forEach(item => {
-                        scheduleData.push([date, item.names.join(", "), item.task, item.color || 'blue']);
+                        const colorKey = item.color || 'blue';
+                        const managerName = colorLegends[colorKey] || "";
+                        scheduleData.push([date, item.names.join(", "), managerName, item.task]);
                     });
                 });
                 XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(scheduleData), "업무 일정");
@@ -3208,11 +3210,17 @@ async function init() {
                         const scheduleSheet = workbook.Sheets["업무 일정"];
                         if (scheduleSheet) {
                             const rows = XLSX.utils.sheet_to_json(scheduleSheet);
+                            const legendToKey = {};
+                            Object.keys(colorLegends || {}).forEach(k => {
+                                const lbl = String(colorLegends[k] || '').trim();
+                                if (lbl) legendToKey[lbl] = k;
+                            });
                             rows.forEach(row => {
                                 const dateStr = row["날짜"];
-                                const nameStr = row["담당자"] || "";
+                                const nameStr = (row["작업자"] !== undefined ? row["작업자"] : row["담당자"]) || "";
+                                const managerStr = row["작업자"] !== undefined ? (row["담당자"] || "") : "";
                                 const taskStr = row["작업 내용"] || "";
-                                const colorStr = row["색상"] || "blue";
+                                const colorStr = row["색상"] || legendToKey[String(managerStr).trim()] || "blue";
 
                                 if (dateStr && nameStr) {
                                     if (!schedules[dateStr]) schedules[dateStr] = [];
