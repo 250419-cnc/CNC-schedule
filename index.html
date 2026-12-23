@@ -1904,6 +1904,57 @@
             }
         }
 
+    
+        @media screen and (max-width: 768px) {
+            .schedule-item {
+                flex-wrap: wrap !important;
+                align-items: center !important;
+                padding: 3px 4px !important;
+                gap: 2px 4px !important;
+                overflow: hidden;
+            }
+
+            .schedule-item .name-list {
+                gap: 2px !important;
+                max-width: 100%;
+            }
+
+            .schedule-item .name-badge {
+                font-size: var(--mobile-badge-size, 8px) !important;
+                padding: 1px 3px !important;
+                line-height: 1.15;
+            }
+
+            .schedule-item .task-text {
+                font-size: var(--mobile-task-size, 9px) !important;
+                line-height: 1.25 !important;
+                word-break: break-word !important;
+                overflow-wrap: anywhere !important;
+                flex: 1 1 100%;
+                min-width: 0;
+            }
+
+            .schedule-item[data-autofit="short"] {
+                --mobile-task-size: 9.5px;
+                --mobile-badge-size: 8px;
+            }
+
+            .schedule-item[data-autofit="medium"] {
+                --mobile-task-size: 8.5px;
+                --mobile-badge-size: 7.5px;
+            }
+
+            .schedule-item[data-autofit="long"] {
+                --mobile-task-size: 7.5px;
+                --mobile-badge-size: 7px;
+            }
+
+            .schedule-item[data-autofit="xlong"] {
+                --mobile-task-size: 6.8px;
+                --mobile-badge-size: 6.5px;
+            }
+        }
+
     </style>
 </head>
 
@@ -2376,6 +2427,7 @@ async function init() {
             else if (currentTab === 'yearly') renderYearlyCalendar();
 
             updateStats(); // 렌더링 시 통계 자동 업데이트
+            applyMobileAutoFontFit();
         }
 
         function showToast(message) {
@@ -3568,6 +3620,37 @@ async function init() {
             btn.innerHTML = willExpand ? '🔼 일정 입력창 접기' : '✍️ 일정 입력창 펼치기';
         }
 
+
+        function applyMobileAutoFontFit() {
+            const isMobile = window.innerWidth <= 768;
+            document.querySelectorAll('.schedule-item').forEach(item => {
+                if (!isMobile) {
+                    item.removeAttribute('data-autofit');
+                    item.style.removeProperty('--mobile-task-size');
+                    item.style.removeProperty('--mobile-badge-size');
+                    return;
+                }
+
+                const taskEl = item.querySelector('.task-text');
+                const badges = [...item.querySelectorAll('.name-badge')];
+                const taskLen = (taskEl ? taskEl.textContent.trim().length : 0);
+                const badgeChars = badges.reduce((sum, b) => sum + b.textContent.trim().length, 0);
+                const totalScore = taskLen + badgeChars * 1.4;
+
+                let tier = 'short';
+                if (totalScore >= 34 || badges.length >= 4) {
+                    tier = 'xlong';
+                } else if (totalScore >= 22 || badges.length >= 3) {
+                    tier = 'long';
+                } else if (totalScore >= 13) {
+                    tier = 'medium';
+                }
+
+                item.setAttribute('data-autofit', tier);
+            });
+        }
+
+        window.addEventListener('resize', applyMobileAutoFontFit);
         window.onload = init;
     </script>
 
