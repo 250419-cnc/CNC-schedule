@@ -4356,17 +4356,25 @@ async function subscribeRealtime(forceRecreate = false) {
         });
 }
 
-// 기존 localStorage 저장 함수들을 Supabase 증분 동기화와 연결
+// 기존 localStorage 저장 함수들을 Supabase 증분 동기화와 연결 (디바운스 적용으로 연타/드래그 시 속도 개선)
+let _schedSyncTimer = null;
 const _origSaveData = saveData;
 saveData = function () {
     _origSaveData();
-    syncSchedulesToSupabase();
+    clearTimeout(_schedSyncTimer);
+    _schedSyncTimer = setTimeout(() => {
+        syncSchedulesToSupabase();
+    }, 80);
 };
 
+let _holSyncTimer = null;
 const _origSaveCustomHolidays = saveCustomHolidays;
 saveCustomHolidays = function () {
     _origSaveCustomHolidays();
-    syncHolidaysToSupabase();
+    clearTimeout(_holSyncTimer);
+    _holSyncTimer = setTimeout(() => {
+        syncHolidaysToSupabase();
+    }, 80);
 };
 
 const _origSaveLegends = saveLegends;
@@ -4375,23 +4383,26 @@ saveLegends = function () {
     syncSettingsToSupabase();
 };
 
-// 월 이동 시 해당 월 범위만 1회 증분 로드
+// 월 이동 시 해당 월 범위만 1회 증분 로드 (백그라운드 갱신으로 체감 속도 개선)
 const _origChangeMonth = changeMonth;
 changeMonth = async function (delta) {
     await _origChangeMonth(delta);
     const bounds = getMonthRangeBounds(currentDate.getFullYear(), currentDate.getMonth(), 1);
     if (!loadedMonthRanges.has(bounds.key) || currentTab === 'yearly') {
-        const ok = await loadFromSupabase({ includeSettings: false, includeHolidays: false });
-        if (ok) renderAllCalendars();
+        loadFromSupabase({ includeSettings: false, includeHolidays: false }).then((ok) => {
+            if (ok && !isUserTypingOrEditing()) renderAllCalendars();
+        });
     }
 };
 
-// 초기 로드 시 DB 먼저 불러오고 실시간 구독 시작
+// 초기 로드: 로컬 캐시로 즉시 렌더 후 DB 로드·Realtime 구독을 병렬 시작
 const _origInit = init;
 init = async function () {
     await _origInit();
-    await subscribeRealtime();
-    const loaded = await loadFromSupabase({ includeSettings: true, includeHolidays: true });
+    const [loaded] = await Promise.all([
+        loadFromSupabase({ includeSettings: true, includeHolidays: true }),
+        subscribeRealtime()
+    ]);
     if (loaded) {
         localStorage.setItem('monthlyPlannerLastSyncedSchedules', JSON.stringify(schedules));
         localStorage.setItem('monthlyPlannerLastSyncedHolidays', JSON.stringify(customHolidays));
@@ -4409,16 +4420,18 @@ document.addEventListener('visibilitychange', async () => {
     }
     initSupabaseClient();
     const stale = !isRealtimeSubscribed || (Date.now() - lastRealtimeEventAt > REALTIME_STALE_MS);
-    if (stale) await subscribeRealtime(true);
-    const ok = await loadFromSupabase({ includeSettings: false, includeHolidays: true });
-    if (ok && typeof renderAllCalendars === 'function') {
-        renderAllCalendars();
+    if (stale) {
+        await subscribeRealtime(true);
+        const ok = await loadFromSupabase({ includeSettings: false, includeHolidays: false });
+        if (ok && typeof renderAllCalendars === 'function') {
+            renderAllCalendars();
+        }
     }
 });
 
 window.addEventListener('online', async () => {
     await subscribeRealtime(true);
-    const ok = await loadFromSupabase({ includeSettings: false, includeHolidays: true });
+    const ok = await loadFromSupabase({ includeSettings: false, includeHolidays: false });
     if (ok && typeof renderAllCalendars === 'function') {
         renderAllCalendars();
     }
