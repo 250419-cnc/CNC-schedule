@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>월간 업무 일정표 (v2.7)</title>
+    <title>월간 업무 일정표 (v2.8)</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
     <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
@@ -4021,11 +4021,6 @@ async function loadFromSupabase(options = {}) {
                 localStorage.setItem('monthlyPlannerData', JSON.stringify(schedules));
                 return true;
             }
-                lastServerSchedulesJson = serialized;
-                applyScheduleRowsToRange(schedRes.data || [], bounds, forceFull, isYearly);
-                localStorage.setItem('monthlyPlannerData', JSON.stringify(schedules));
-                return true;
-            }
 
             const promises = [
                 withTimeout(schedQuery, QUERY_TIMEOUT_MS),
@@ -4042,7 +4037,9 @@ async function loadFromSupabase(options = {}) {
             if (setRes && setRes.error) throw setRes.error;
 
             lastServerSchedulesJson = JSON.stringify(schedRes.data || []);
-            applyScheduleRowsToRange(schedRes.data || [], bounds, forceFull, isYearly);
+            const pendingDelSet = new Set(readPendingDeleteIds());
+                const filteredRows = (schedRes.data || []).filter(r => !pendingDelSet.has(r.id));
+                applyScheduleRowsToRange(filteredRows, bounds, forceFull, isYearly);
             localStorage.setItem('monthlyPlannerData', JSON.stringify(schedules));
 
             if (includeHolidays && holRes && !holRes.timedOut && Array.isArray(holRes.data)) {
@@ -4202,6 +4199,9 @@ async function syncSchedulesToSupabase() {
             await broadcastUpdate('schedules', { deleted: deleteIds.length, upserted: upsertRows.length });
         } catch (err) {
             console.error('Supabase 일정 증분 저장 오류:', err);
+            if (typeof showToast === 'function') {
+                showToast('⚠️ <b>서버 동기화 실패:</b> 삭제/저장 내용을 확인해 주세요.');
+            }
         }
     });
 }
@@ -4428,76 +4428,84 @@ async function triggerUltraFastSync(forceSubscribe = false) {
     }
 }
 
-const PENDING_SYNC_KEY_V26 = 'monthlyPlannerPendingSync_v26';
+const PENDING_DELETE_KEY_V27 = 'monthlyPlannerPendingDeletes_v27';
 
-function readPendingSyncRows() {
+function readPendingDeleteIds() {
     try {
-        const raw = localStorage.getItem(PENDING_SYNC_KEY_V26);
+        const raw = localStorage.getItem(PENDING_DELETE_KEY_V27);
         const parsed = raw ? JSON.parse(raw) : [];
-        return Array.isArray(parsed) ? parsed : [];
+        return Array.isArray(parsed) ? parsed.filter(Boolean) : [];
     } catch (e) {
         return [];
     }
 }
 
-function writePendingSyncRows(rows) {
+function writePendingDeleteIds(ids) {
     try {
-        localStorage.setItem(PENDING_SYNC_KEY_V26, JSON.stringify((rows || []).slice(-500)));
+        const uniq = [...new Set((ids || []).filter(Boolean))];
+        localStorage.setItem(PENDING_DELETE_KEY_V27, JSON.stringify(uniq.slice(-1000)));
     } catch (e) {}
 }
 
-function stagePendingScheduleRows() {
+function recordPendingDeletesFromSnapshot() {
     try {
-        const nowIso = new Date().toISOString();
-        const rows = [];
-        Object.keys(schedules || {}).sort().forEach(dateStr => {
-            (schedules[dateStr] || []).forEach((item, idx) => {
-                const row = {
-                    schedule_date: dateStr,
-                    names: Array.isArray(item.names) ? item.names : [],
-                    task: item.task || '',
-                    color: item.color || 'blue',
-                    sort_order: idx,
-                    updated_at: nowIso
-                };
-                if (item && item._id) row.id = item._id;
-                rows.push(row);
+        const prevCached = JSON.parse(localStorage.getItem('monthlyPlannerLastSyncedSchedules') || '{}');
+        const prevById = flattenSchedulesMap(prevCached);
+        const activeIds = new Set();
+        Object.keys(schedules || {}).forEach(dateStr => {
+            (schedules[dateStr] || []).forEach(item => {
+                if (item && item._id) activeIds.add(item._id);
             });
         });
-        writePendingSyncRows(rows);
+        const pending = new Set(readPendingDeleteIds());
+        prevById.forEach((_, id) => {
+            if (!activeIds.has(id)) pending.add(id);
+        });
+        writePendingDeleteIds([...pending]);
     } catch (e) {}
 }
 
-function flushSchedulesKeepaliveOnExit() {
-    if (!isSupabaseConfigured()) return;
-    const rows = readPendingSyncRows();
-    if (!rows.length) return;
-
-    const endpoint = `${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/schedules?on_conflict=id`;
-    const headers = {
-        'Content-Type': 'application/json',
-        'apikey': SUPABASE_PUBLISHABLE_KEY,
-        'Authorization': `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-        'Prefer': 'resolution=merge-duplicates,return=minimal'
-    };
-
+async function flushPendingDeletesToSupabase() {
+    if (!initSupabaseClient()) return;
+    const ids = readPendingDeleteIds();
+    if (!ids.length) return;
     try {
-        fetch(endpoint, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(rows),
-            keepalive: true
-        }).then((res) => {
-            if (res && res.ok) writePendingSyncRows([]);
-        }).catch(() => {});
+        const { error } = await sbClient.from('schedules').delete().in('id', ids);
+        if (!error) {
+            writePendingDeleteIds([]);
+            lastServerSchedulesJson = null;
+            await broadcastUpdate('schedules', { deleted: ids.length });
+        }
+    } catch (e) {}
+}
+
+function flushDeletesKeepaliveOnExit() {
+    if (!isSupabaseConfigured()) return;
+    const ids = readPendingDeleteIds();
+    if (!ids.length) return;
+    const inFilter = ids.map(id => encodeURIComponent(id)).join(',');
+    const endpoint = `${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/schedules?id=in.(${inFilter})`;
+    const headers = {
+        'apikey': SUPABASE_PUBLISHABLE_KEY,
+        'Authorization': `Bearer ${SUPABASE_PUBLISHABLE_KEY}`
+    };
+    try {
+        fetch(endpoint, { method: 'DELETE', headers, keepalive: true })
+            .then((res) => { if (res && res.ok) writePendingDeleteIds([]); })
+            .catch(() => {});
     } catch (e) {}
 }
 
 const _origSyncSchedulesToSupabase = syncSchedulesToSupabase;
 syncSchedulesToSupabase = async function () {
-    stagePendingScheduleRows();
+    recordPendingDeletesFromSnapshot();
+    await flushPendingDeletesToSupabase();
     await _origSyncSchedulesToSupabase();
-    writePendingSyncRows([]);
+    // 삭제가 완료된 ID는 서버 스냅샷에서도 제거
+    const remainingDeletes = new Set(readPendingDeleteIds());
+    if (remainingDeletes.size === 0) {
+        localStorage.setItem('monthlyPlannerLastSyncedSchedules', JSON.stringify(schedules));
+    }
 };
 
 const _origInit = init;
@@ -4505,17 +4513,22 @@ init = async function () {
     await _origInit();
     startFastPolling();
 
-    // v2.6: 캐시된 화면을 먼저 유지한 채 백그라운드에서 동기화(재오픈 체감 단축)
+    // v2.7: 서버(Supabase)를 우선 기준으로 삼고, 보류 중인 삭제 ID만 먼저 반영
     subscribeRealtime();
 
-    const pendingRows = readPendingSyncRows();
-    if (pendingRows.length > 0 && initSupabaseClient()) {
-        syncSchedulesToSupabase().catch(() => {});
-    }
+    await flushPendingDeletesToSupabase();
 
     loadFromSupabase({ includeSettings: true, includeHolidays: true }).then(async (loaded) => {
         if (!loaded) return;
+        const pendingSet = new Set(readPendingDeleteIds());
+        if (pendingSet.size > 0) {
+            Object.keys(schedules || {}).forEach(dateStr => {
+                schedules[dateStr] = (schedules[dateStr] || []).filter(item => !item._id || !pendingSet.has(item._id));
+                if (schedules[dateStr].length === 0) delete schedules[dateStr];
+            });
+        }
         const prevHash = getPlannerSnapshotHash();
+        localStorage.setItem('monthlyPlannerData', JSON.stringify(schedules));
         localStorage.setItem('monthlyPlannerLastSyncedSchedules', JSON.stringify(schedules));
         localStorage.setItem('monthlyPlannerLastSyncedHolidays', JSON.stringify(customHolidays));
         if (getPlannerSnapshotHash() !== prevHash || typeof renderAllCalendars === 'function') {
@@ -4532,8 +4545,8 @@ init = async function () {
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
         stopFastPolling();
-        stagePendingScheduleRows();
-        flushSchedulesKeepaliveOnExit();
+        recordPendingDeletesFromSnapshot();
+        flushDeletesKeepaliveOnExit();
         return;
     }
     startFastPolling();
@@ -4541,8 +4554,8 @@ document.addEventListener('visibilitychange', () => {
 });
 
 window.addEventListener('pagehide', () => {
-    stagePendingScheduleRows();
-    flushSchedulesKeepaliveOnExit();
+    recordPendingDeletesFromSnapshot();
+    flushDeletesKeepaliveOnExit();
 });
 
 window.addEventListener('focus', () => {
