@@ -4010,10 +4010,17 @@ async function loadFromSupabase(options = {}) {
             if (schedulesOnly) {
                 const schedRes = await withTimeout(schedQuery, QUERY_TIMEOUT_MS);
                 if (!schedRes || schedRes.timedOut || schedRes.error) return false;
-                const serialized = JSON.stringify(schedRes.data || []);
+                const pendingDelSet = new Set(readPendingDeleteIds());
+                const filteredRows = (schedRes.data || []).filter(r => !pendingDelSet.has(r.id));
+                const serialized = JSON.stringify(filteredRows);
                 if (serialized === lastServerSchedulesJson && !forceFull) {
                     return true;
                 }
+                lastServerSchedulesJson = serialized;
+                applyScheduleRowsToRange(filteredRows, bounds, forceFull, isYearly);
+                localStorage.setItem('monthlyPlannerData', JSON.stringify(schedules));
+                return true;
+            }
                 lastServerSchedulesJson = serialized;
                 applyScheduleRowsToRange(schedRes.data || [], bounds, forceFull, isYearly);
                 localStorage.setItem('monthlyPlannerData', JSON.stringify(schedules));
