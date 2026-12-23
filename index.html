@@ -1989,6 +1989,7 @@
                             <label class="assignee-option"><input type="checkbox" value="주" onchange="onAssigneeChange()"> 주</label>
                             <label class="assignee-option"><input type="checkbox" value="최" onchange="onAssigneeChange()"> 최</label>
                             <label class="assignee-option"><input type="checkbox" value="외주" onchange="onAssigneeChange()"> 외주</label>
+                            <label class="assignee-option"><input type="checkbox" value="없음" onchange="onAssigneeChange()"> 없음</label>
                             <div class="assignee-menu-actions">
                                 <button type="button" onclick="clearAssigneeSelection()">초기화</button>
                                 <button type="button" onclick="closeAssigneeDropdown()">확인</button>
@@ -2622,7 +2623,8 @@ async function init() {
         const c = palette[item.color] || palette['blue'];
         if (!isMuted) { div.style.backgroundColor = c.bg; div.style.borderLeftColor = c.border; }
 
-        const badges = item.names.map(n => `<span class="name-badge" ${isMuted ? '' : `style="background-color: ${c.name}"`}>${n}</span>`).join('');
+        const visibleNames = (item.names || []).filter(n => n && n !== '없음');
+        const badges = visibleNames.map(n => `<span class="name-badge" ${isMuted ? '' : `style="background-color: ${c.name}"`}>${n}</span>`).join('');
         let actionsHtml = isMuted ? '' : `
 <div class="item-actions">
     <span class="action-icon copy-icon" onclick="copyToForm('${dateStr}', ${index}, event)">⎘</span>
@@ -2631,7 +2633,8 @@ async function init() {
 </div>`;
 
         // 🌟 범례 이름([빨강], [파랑] 등) 텍스트 표시 제거
-        div.innerHTML = `${actionsHtml}<div class="name-list">${badges}</div><div class="task-text">${item.task}</div>`;
+        const nameListHtml = badges ? `<div class="name-list">${badges}</div>` : '';
+        div.innerHTML = `${actionsHtml}${nameListHtml}<div class="task-text">${item.task}</div>`;
 
         if (!isMuted) {
             div.ondragstart = () => { draggedItemInfo = { date: dateStr, index, data: item }; draggedNode = div; setTimeout(() => div.classList.add('dragging'), 0); };
@@ -2698,7 +2701,8 @@ async function init() {
                 card.style.cursor = 'grab';
 
                 const c = palette[item.color] || palette['blue'];
-                const nameBadges = item.names.map(n => `<span class="name-badge" style="background-color: ${c.name}">${n}</span>`).join('');
+                const visibleNames = (item.names || []).filter(n => n && n !== '없음');
+                const nameBadges = visibleNames.map(n => `<span class="name-badge" style="background-color: ${c.name}">${n}</span>`).join('');
 
                 card.innerHTML = `<div class="list-item-title">📌 일정 ${index + 1}</div><div class="list-item-body"></div>`;
                 const bodyDiv = card.querySelector('.list-item-body');
@@ -2720,7 +2724,8 @@ async function init() {
 </div>`;
 
                 // 🌟 범례 텍스트 표시 부분 제거
-                div.innerHTML = `${actionsHtml}<div class="name-list">${nameBadges}</div><div class="task-text">${item.task}</div>`;
+                const nameListHtml = nameBadges ? `<div class="name-list">${nameBadges}</div>` : '';
+                div.innerHTML = `${actionsHtml}${nameListHtml}<div class="task-text">${item.task}</div>`;
 
                 card.ondragstart = (e) => { draggedItemInfo = { date: dateStr, index, data: item }; draggedNode = card; setTimeout(() => card.classList.add('dragging'), 0); };
                 card.ondragend = () => { card.classList.remove('dragging'); draggedItemInfo = null; if (draggedNode && draggedNode.parentNode === document.body) document.body.removeChild(draggedNode); draggedNode = null; };
@@ -2853,7 +2858,7 @@ async function init() {
         }
 
 
-        const ASSIGNEE_OPTIONS = ['송', '조', '주', '최', '외주'];
+        const ASSIGNEE_OPTIONS = ['송', '조', '주', '최', '외주', '없음'];
 
         function getSelectedAssignees() {
             const menu = document.getElementById('assigneeDropdownMenu');
@@ -2983,11 +2988,12 @@ async function init() {
             const dateStr = document.getElementById('dateInput').value; const nameStr = document.getElementById('nameInput').value; const rawTask = document.getElementById('taskInput').value.trim(); const color = document.getElementById('colorSelect').value;
             const statusVal = document.getElementById('statusInput')?.value || selectedStatus;
             const task = formatTaskWithStatus(statusVal, rawTask);
-            if (!dateStr || !nameStr.trim() || !rawTask) { showToast("⚠️ 모든 필드를 입력해주세요."); return; }
+            if (!dateStr || !rawTask) { showToast("⚠️ 날짜와 작업내용을 입력해주세요."); return; }
             const selectedNames = getSelectedAssignees();
-            const names = selectedNames.length > 0
+            let names = selectedNames.length > 0
                 ? selectedNames
                 : nameStr.split(',').map(n => n.trim()).filter(n => n !== '');
+            if (names.length === 0) names = ['없음'];
             if (!schedules[dateStr]) schedules[dateStr] = [];
 
             if (editingInfo) { schedules[editingInfo.date].splice(editingInfo.index, 1); if (schedules[editingInfo.date].length === 0) delete schedules[editingInfo.date]; if (!schedules[dateStr]) schedules[dateStr] = []; schedules[dateStr].push({ names, task, color }); showToast("✅ <b>수정 완료</b>"); }
@@ -3953,7 +3959,7 @@ async function subscribeRealtime(forceRecreate = false) {
         .on('broadcast', { event: 'planner_sync' }, (msg) => {
             const payload = msg && msg.payload ? msg.payload : {};
             if (payload.sender === CLIENT_INSTANCE_ID) return;
-            scheduleReload(true);
+            markRealtimeAlive(); scheduleReload(true);
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'schedules' }, () => scheduleReload(false))
         .on('postgres_changes', { event: '*', schema: 'public', table: 'custom_holidays' }, () => scheduleReload(false))
@@ -4018,20 +4024,53 @@ window.addEventListener('online', async () => {
     }
 });
 
+let isFastPolling = false;
+let lastRealtimeEventAt = 0;
+
+function markRealtimeAlive() {
+    lastRealtimeEventAt = Date.now();
+}
+
+function isUserTypingOrEditing() {
+    const active = document.activeElement;
+    if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) {
+        return true;
+    }
+    if (typeof editingInfo !== 'undefined' && editingInfo) return true;
+    if (typeof draggedItemInfo !== 'undefined' && draggedItemInfo) return true;
+    return false;
+}
+
+function getPlannerSnapshotHash() {
+    return JSON.stringify({
+        s: schedules,
+        h: customHolidays,
+        l: colorLegends
+    });
+}
+
 setInterval(async () => {
     if (document.visibilityState !== 'visible') return;
-    if (document.querySelector('.modal.show, .modal.open, [data-editing="true"]')) return;
+    if (isFastPolling || isSyncingFromDb || isUserTypingOrEditing()) return;
     if (!realtimeChannel) {
         await subscribeRealtime();
     }
-    if (typeof loadFromSupabase === 'function') {
-        const prevJson = JSON.stringify(schedules);
+    isFastPolling = true;
+    try {
+        const prevHash = getPlannerSnapshotHash();
         const ok = await loadFromSupabase();
-        if (ok && JSON.stringify(schedules) !== prevJson && typeof renderAllCalendars === 'function') {
+        const nextHash = getPlannerSnapshotHash();
+        if (ok && nextHash !== prevHash && typeof renderAllCalendars === 'function') {
             renderAllCalendars();
+            if (currentTab === 'holiday' && typeof renderHolidayList === 'function') {
+                renderHolidayList();
+            }
+            showToast('⚡ <b>최신 일정이 반영되었습니다.</b>');
         }
+    } finally {
+        isFastPolling = false;
     }
-}, 10000);
+}, 1500);
 </script>
 </body>
 </html>
