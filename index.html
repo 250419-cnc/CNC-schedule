@@ -1713,12 +1713,9 @@
             }
 
             .item-actions {
-                opacity: 1;
-                visibility: visible;
-                padding: 1px 3px;
-                gap: 3px;
-                top: 2px;
-                right: 2px;
+                display: none !important;
+                opacity: 0 !important;
+                visibility: hidden !important;
             }
 
             .action-icon {
@@ -1857,10 +1854,9 @@
             }
 
             .item-actions {
-                opacity: 1;
-                visibility: visible;
-                padding: 2px 4px;
-                gap: 4px;
+                display: none !important;
+                opacity: 0 !important;
+                visibility: hidden !important;
             }
 
             .action-icon {
@@ -1898,6 +1894,15 @@
             background-color: #1f2d3d;
         }
 
+
+    
+        @media screen and (max-width: 768px) {
+            .schedule-item:hover .item-actions,
+            .schedule-item:active .item-actions,
+            .item-actions {
+                display: none !important;
+            }
+        }
 
     </style>
 </head>
