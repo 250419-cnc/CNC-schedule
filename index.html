@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>월간 업무 일정표 (v2.8)</title>
+    <title>월간 업무 일정표 (v2.9)</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
     <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
@@ -1592,7 +1592,6 @@
             #scheduleInputBlock .input-hint,
             #scheduleInputBlock .input-section > #dateInput,
             #scheduleInputBlock .input-section > button[onclick="openLegendModal()"],
-            #scheduleInputBlock .input-section > #statusDropdownWrapper,
             #scheduleInputBlock .input-section > .font-control-box,
             #scheduleInputBlock .input-section > .btn-group > #cancelEditBtn,
             #scheduleInputBlock .input-section > .btn-group > .btn-divider,
@@ -1613,8 +1612,9 @@
             }
 
             .input-section .assignee-dropdown-wrapper,
-            .input-section #adminColorDropdownWrapper {
-                flex: 1 1 calc(50% - 3px);
+            .input-section #adminColorDropdownWrapper,
+            .input-section #statusDropdownWrapper {
+                flex: 1 1 calc(33.333% - 4px);
                 width: auto !important;
                 min-width: 0;
             }
@@ -2009,6 +2009,27 @@
             .schedule-item[data-autofit="xlong"] {
                 --mobile-task-size: 6.8px;
                 --mobile-badge-size: 6.5px;
+            }
+        }
+
+    
+        @media screen and (max-width: 768px) {
+            body, .container, .calendar-grid, .day-cell, .schedule-item, .name-badge, .task-text, .assignee-dropdown-btn {
+                -webkit-font-smoothing: antialiased;
+                -moz-osx-font-smoothing: grayscale;
+                text-rendering: optimizeSpeed;
+                transform: translateZ(0);
+                backface-visibility: hidden;
+            }
+            .day-cell, .schedule-item, .name-badge, .task-text {
+                transition: none !important;
+            }
+            .schedule-item:active {
+                transform: none !important;
+            }
+            #statusDropdownMenu {
+                min-width: 120px;
+                z-index: 1200;
             }
         }
 
@@ -3404,6 +3425,7 @@ async function init() {
             if (!menu) return;
             const isOpen = menu.classList.contains('open');
             closeAssigneeDropdown();
+            closeStatusDropdown();
             if (!isOpen) {
                 renderAdminColorMenu();
                 menu.classList.add('open');
@@ -3746,7 +3768,9 @@ async function init() {
                     tier = 'medium';
                 }
 
-                item.setAttribute('data-autofit', tier);
+                if (item.getAttribute('data-autofit') !== tier) {
+                    item.setAttribute('data-autofit', tier);
+                }
             });
         }
 
