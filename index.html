@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>월간/연간 업무 일정표 (v2.5)</title>
+    <title>월간/연간 업무 일정표 (v2.6)</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
     <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
@@ -4366,7 +4366,7 @@ async function subscribeRealtime(forceRecreate = false) {
     };
 
     realtimeChannel = sbClient
-        .channel('planner-realtime-v25', {
+        .channel('planner-realtime-v26', {
             config: {
                 broadcast: { self: false, ack: false }
             }
@@ -4462,21 +4462,100 @@ async function triggerUltraFastSync(forceSubscribe = false) {
     }
 }
 
+const PENDING_SYNC_KEY_V26 = 'monthlyPlannerPendingSync_v26';
+
+function readPendingSyncRows() {
+    try {
+        const raw = localStorage.getItem(PENDING_SYNC_KEY_V26);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+        return [];
+    }
+}
+
+function writePendingSyncRows(rows) {
+    try {
+        localStorage.setItem(PENDING_SYNC_KEY_V26, JSON.stringify((rows || []).slice(-500)));
+    } catch (e) {}
+}
+
+function stagePendingScheduleRows() {
+    try {
+        const nowIso = new Date().toISOString();
+        const rows = [];
+        Object.keys(schedules || {}).sort().forEach(dateStr => {
+            (schedules[dateStr] || []).forEach((item, idx) => {
+                const row = {
+                    schedule_date: dateStr,
+                    names: Array.isArray(item.names) ? item.names : [],
+                    task: item.task || '',
+                    color: item.color || 'blue',
+                    sort_order: idx,
+                    updated_at: nowIso
+                };
+                if (item && item._id) row.id = item._id;
+                rows.push(row);
+            });
+        });
+        writePendingSyncRows(rows);
+    } catch (e) {}
+}
+
+function flushSchedulesKeepaliveOnExit() {
+    if (!isSupabaseConfigured()) return;
+    const rows = readPendingSyncRows();
+    if (!rows.length) return;
+
+    const endpoint = `${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/schedules?on_conflict=id`;
+    const headers = {
+        'Content-Type': 'application/json',
+        'apikey': SUPABASE_PUBLISHABLE_KEY,
+        'Authorization': `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+        'Prefer': 'resolution=merge-duplicates,return=minimal'
+    };
+
+    try {
+        fetch(endpoint, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(rows),
+            keepalive: true
+        }).then((res) => {
+            if (res && res.ok) writePendingSyncRows([]);
+        }).catch(() => {});
+    } catch (e) {}
+}
+
+const _origSyncSchedulesToSupabase = syncSchedulesToSupabase;
+syncSchedulesToSupabase = async function () {
+    stagePendingScheduleRows();
+    await _origSyncSchedulesToSupabase();
+    writePendingSyncRows([]);
+};
+
 const _origInit = init;
 init = async function () {
     await _origInit();
     startFastPolling();
 
-    // 즉시 병렬 시작 (한쪽이 늦어도 다른 쪽을 막지 않음)
+    // v2.6: 캐시된 화면을 먼저 유지한 채 백그라운드에서 동기화(재오픈 체감 단축)
     subscribeRealtime();
-    const loaded = await loadFromSupabase({ includeSettings: true, includeHolidays: true });
-    if (loaded) {
+
+    const pendingRows = readPendingSyncRows();
+    if (pendingRows.length > 0 && initSupabaseClient()) {
+        syncSchedulesToSupabase().catch(() => {});
+    }
+
+    loadFromSupabase({ includeSettings: true, includeHolidays: true }).then(async (loaded) => {
+        if (!loaded) return;
+        const prevHash = getPlannerSnapshotHash();
         localStorage.setItem('monthlyPlannerLastSyncedSchedules', JSON.stringify(schedules));
         localStorage.setItem('monthlyPlannerLastSyncedHolidays', JSON.stringify(customHolidays));
-        await loadHolidaysAndRender();
-    } else if (typeof renderAllCalendars === 'function') {
-        renderAllCalendars();
-    }
+        if (getPlannerSnapshotHash() !== prevHash || typeof renderAllCalendars === 'function') {
+            await loadHolidaysAndRender();
+        }
+    }).catch(() => {});
 
     // 0.6초 후 1차 빠른 교차검증
     setTimeout(() => {
@@ -4487,10 +4566,17 @@ init = async function () {
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
         stopFastPolling();
+        stagePendingScheduleRows();
+        flushSchedulesKeepaliveOnExit();
         return;
     }
     startFastPolling();
     triggerUltraFastSync(!isRealtimeSubscribed);
+});
+
+window.addEventListener('pagehide', () => {
+    stagePendingScheduleRows();
+    flushSchedulesKeepaliveOnExit();
 });
 
 window.addEventListener('focus', () => {
@@ -4501,6 +4587,10 @@ window.addEventListener('focus', () => {
 
 window.addEventListener('online', () => {
     startFastPolling();
+    const pendingRows = readPendingSyncRows();
+    if (pendingRows.length > 0 && initSupabaseClient()) {
+        syncSchedulesToSupabase().catch(() => {});
+    }
     triggerUltraFastSync(true);
 });
 </script>
