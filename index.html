@@ -4546,9 +4546,8 @@ window.addEventListener('focus', () => {
 
 window.addEventListener('online', () => {
     startFastPolling();
-    const pendingRows = readPendingSyncRows();
-    if (pendingRows.length > 0 && initSupabaseClient()) {
-        syncSchedulesToSupabase().catch(() => {});
+    if (initSupabaseClient()) {
+        flushPendingDeletesToSupabase().catch(() => {});
     }
     triggerUltraFastSync(true);
 });
