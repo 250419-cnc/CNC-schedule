@@ -2008,7 +2008,8 @@
                             <option value="blue">🔵 서형필</option>
                             <option value="green">🟢 전인석</option>
                             <option value="yellow">🟡 이승준</option>
-                            <option value="red">🔴 빨강</option>
+                            <option value="red">🔴 윤경덕</option>
+                            <option value="purple">🟣 윤지현</option>
                         </select>
                     </div>
                     <div class="assignee-dropdown-wrapper" id="statusDropdownWrapper">
@@ -2151,24 +2152,23 @@
             blue: { bg: '#e3f2fd', border: '#4a90e2', name: '#4a90e2' },
             green: { bg: '#e8f5e9', border: '#4caf50', name: '#4caf50' },
             yellow: { bg: '#fff9c4', border: '#fbc02d', name: '#fbc02d' },
-            red: { bg: '#ffebee', border: '#e53935', name: '#e53935' }
+            red: { bg: '#ffebee', border: '#e53935', name: '#e53935' },
+            purple: { bg: '#f3e5f5', border: '#9c27b0', name: '#9c27b0' }
         };
 
         // 2. 로컬 스토리지 데이터 로드 (let 선언은 여기서 딱 한 번만!)
         let palette = JSON.parse(localStorage.getItem('monthlyPlannerPalette')) || JSON.parse(JSON.stringify(defaultPalette));
         let colorLegends = JSON.parse(localStorage.getItem('monthlyPlannerLegends')) || {
-            blue: "서형필", green: "전인석", yellow: "이승준", red: "빨강"
+            blue: "서형필", green: "전인석", yellow: "이승준", red: "윤경덕", purple: "윤지현"
         };
 
         
         function sanitizeColorConfig() {
-            ['purple', 'gray'].forEach(k => {
-                if (palette && palette[k]) delete palette[k];
-                if (colorLegends && colorLegends[k]) delete colorLegends[k];
-            });
-            const defaultNames = { blue: '서형필', green: '전인석', yellow: '이승준', red: '빨강' };
-            const legacyNames = { blue: '파랑', green: '초록', yellow: '노랑' };
-            ['blue', 'green', 'yellow', 'red'].forEach(k => {
+            if (palette && palette['gray']) delete palette['gray'];
+            if (colorLegends && colorLegends['gray']) delete colorLegends['gray'];
+            const defaultNames = { blue: '서형필', green: '전인석', yellow: '이승준', red: '윤경덕', purple: '윤지현' };
+            const legacyNames = { blue: '파랑', green: '초록', yellow: '노랑', red: '빨강', purple: '보라' };
+            ['blue', 'green', 'yellow', 'red', 'purple'].forEach(k => {
                 if (!palette[k]) palette[k] = JSON.parse(JSON.stringify(defaultPalette[k]));
                 if (!colorLegends[k] || colorLegends[k] === legacyNames[k]) {
                     colorLegends[k] = defaultNames[k];
@@ -3134,7 +3134,7 @@ async function init() {
                             customHolidays = {};
                             // 덮어쓰기 시 색상 팔레트와 범례도 기본값으로 초기화
                             palette = JSON.parse(JSON.stringify(defaultPalette));
-                            colorLegends = { blue: "서형필", green: "전인석", yellow: "이승준", red: "빨강" };
+                            colorLegends = { blue: "서형필", green: "전인석", yellow: "이승준", red: "윤경덕", purple: "윤지현" };
                         }
 
                         let successCount = 0;
@@ -3329,8 +3329,8 @@ async function init() {
             const select = document.getElementById('colorSelect');
             if (!menu || !select) return;
             const currentVal = select.value || 'blue';
-            const defaultIcons = { blue: '🔵', green: '🟢', yellow: '🟡', red: '🔴' };
-            const keys = Object.keys(palette).filter(k => k !== 'purple' && k !== 'gray');
+            const defaultIcons = { blue: '🔵', green: '🟢', yellow: '🟡', red: '🔴', purple: '🟣' };
+            const keys = Object.keys(palette).filter(k => k !== 'gray');
 
             menu.innerHTML = keys.map(colorKey => {
                 const isCustom = colorKey.startsWith('custom_');
@@ -3357,7 +3357,7 @@ async function init() {
             const label = document.getElementById('adminColorDropdownLabel');
             if (!select || !label) return;
             let colorKey = select.value || 'blue';
-            if (colorKey === 'purple' || colorKey === 'gray' || !palette[colorKey]) {
+            if (colorKey === 'gray' || !palette[colorKey]) {
                 colorKey = 'blue';
                 select.value = 'blue';
             }
@@ -3365,7 +3365,7 @@ async function init() {
                 label.textContent = '담당자 선택';
                 return;
             }
-            const defaultIcons = { blue: '🔵', green: '🟢', yellow: '🟡', red: '🔴' };
+            const defaultIcons = { blue: '🔵', green: '🟢', yellow: '🟡', red: '🔴', purple: '🟣' };
             const isCustom = colorKey.startsWith('custom_');
             const legendName = colorLegends[colorKey] || (isCustom ? '사용자 지정' : colorKey);
             const icon = defaultIcons[colorKey] || '●';
@@ -3383,10 +3383,10 @@ async function init() {
             const container = document.getElementById('legendInputs');
             container.innerHTML = '';
             sanitizeColorConfig();
-            const defaultIcons = { blue: '🔵', green: '🟢', yellow: '🟡', red: '🔴' };
+            const defaultIcons = { blue: '🔵', green: '🟢', yellow: '🟡', red: '🔴', purple: '🟣' };
 
-            // 1. 기존 및 커스텀 색상 리스트 렌더링 (보라, 회색 제외)
-            Object.keys(palette).filter(k => k !== 'purple' && k !== 'gray').forEach(colorKey => {
+            // 1. 기존 및 커스텀 색상 리스트 렌더링 (회색 제외)
+            Object.keys(palette).filter(k => k !== 'gray').forEach(colorKey => {
                 const isCustom = colorKey.startsWith('custom_');
                 const icon = defaultIcons[colorKey] || '🎨';
                 const colorBox = isCustom
@@ -3444,9 +3444,9 @@ async function init() {
 
             sanitizeColorConfig();
             select.innerHTML = '';
-            const defaultIcons = { blue: '🔵', green: '🟢', yellow: '🟡', red: '🔴' };
+            const defaultIcons = { blue: '🔵', green: '🟢', yellow: '🟡', red: '🔴', purple: '🟣' };
 
-            Object.keys(palette).filter(k => k !== 'purple' && k !== 'gray').forEach(colorKey => {
+            Object.keys(palette).filter(k => k !== 'gray').forEach(colorKey => {
                 const option = document.createElement('option');
                 option.value = colorKey;
 
@@ -3795,7 +3795,7 @@ async function loadFromSupabase() {
                 localStorage.setItem('monthlyPlannerPalette', JSON.stringify(palette));
             }
             if (setRows.legends && typeof setRows.legends === 'object') {
-                colorLegends = { blue: "서형필", green: "전인석", yellow: "이승준", red: "빨강", ...setRows.legends };
+                colorLegends = { blue: "서형필", green: "전인석", yellow: "이승준", red: "윤경덕", purple: "윤지현", ...setRows.legends };
                 localStorage.setItem('monthlyPlannerLegends', JSON.stringify(colorLegends));
             }
             updateColorDropdown();
