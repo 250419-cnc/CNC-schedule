@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>월간 업무 일정표 (v3.2)</title>
+    <title>월간 업무 일정표 (v3.3)</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
     <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
@@ -1717,9 +1717,9 @@
                 visibility: hidden;
             }
 
-            .schedule-item.mobile-actions-open .item-actions { display: none !important; opacity: 0 !important; visibility: hidden !important; }
+            
 
-            [data-theme="dark"] .schedule-item.mobile-actions-open .item-actions { display: none !important; opacity: 0 !important; visibility: hidden !important; }
+            [data-theme="dark"] 
 
             .schedule-item.mobile-actions-open .action-icon {
                 font-size: 18px;
@@ -1868,9 +1868,9 @@
                 visibility: hidden;
             }
 
-            .schedule-item.mobile-actions-open .item-actions { display: none !important; opacity: 0 !important; visibility: hidden !important; }
+            
 
-            [data-theme="dark"] .schedule-item.mobile-actions-open .item-actions { display: none !important; opacity: 0 !important; visibility: hidden !important; }
+            [data-theme="dark"] 
 
             .schedule-item.mobile-actions-open .action-icon {
                 font-size: 18px;
@@ -1921,13 +1921,30 @@
                 opacity: 0 !important;
                 visibility: hidden !important;
             }
-            .schedule-item.mobile-actions-open .item-actions { display: none !important; opacity: 0 !important; visibility: hidden !important; }
-            [data-theme="dark"] .schedule-item.mobile-actions-open .item-actions { display: none !important; opacity: 0 !important; visibility: hidden !important; }
+            .schedule-item.mobile-actions-open .item-actions {
+                display: flex !important;
+                opacity: 1 !important;
+                visibility: visible !important;
+                position: static !important;
+                margin-left: auto !important;
+                padding: 1px 3px !important;
+                gap: 3px !important;
+                box-shadow: none !important;
+                background: rgba(255, 255, 255, 0.92) !important;
+                flex-shrink: 0 !important;
+            }
+            [data-theme="dark"] .schedule-item.mobile-actions-open .item-actions {
+                background: rgba(40, 40, 40, 0.95) !important;
+            }
             .schedule-item.mobile-actions-open .action-icon {
-                font-size: 18px !important;
+                font-size: 13px !important;
                 line-height: 1 !important;
-                padding: 2px 5px !important;
+                padding: 1px 2px !important;
                 pointer-events: auto !important;
+            }
+            #mobileScheduleActionBar,
+            #mobileScheduleActionBar.open {
+                display: none !important;
             }
         }
 
@@ -3827,26 +3844,6 @@ async function init() {
 
             activeMobileTarget = { dateStr, index, el: itemEl };
             itemEl.classList.add('mobile-actions-open');
-
-            const bar = document.getElementById('mobileScheduleActionBar');
-            if (!bar) return;
-
-            bar.classList.add('open');
-            const rect = itemEl.getBoundingClientRect();
-            const barRect = bar.getBoundingClientRect();
-            const w = barRect.width || 88;
-            const h = barRect.height || 32;
-            const vw = window.innerWidth;
-            const vh = window.innerHeight;
-
-            let left = Math.min(Math.max(6, rect.left + (rect.width - w) / 2), vw - w - 6);
-            let top = rect.bottom + 4;
-            if (top + h > vh - 6) {
-                top = Math.max(6, rect.top - h - 4);
-            }
-
-            bar.style.left = `${Math.round(left)}px`;
-            bar.style.top = `${Math.round(top)}px`;
         }
 
         document.addEventListener('click', (e) => {
