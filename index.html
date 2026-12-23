@@ -1714,8 +1714,35 @@
 
             .item-actions {
                 display: none !important;
-                opacity: 0 !important;
-                visibility: hidden !important;
+                opacity: 0;
+                visibility: hidden;
+            }
+
+            .schedule-item.mobile-actions-open .item-actions {
+                display: flex !important;
+                position: fixed;
+                z-index: 2500;
+                top: auto;
+                right: auto;
+                gap: 10px;
+                background: #ffffff;
+                padding: 7px 11px;
+                border-radius: 8px;
+                border: 1px solid #e2e8f0;
+                box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+                opacity: 1;
+                visibility: visible;
+            }
+
+            [data-theme="dark"] .schedule-item.mobile-actions-open .item-actions {
+                background: #252a32;
+                border-color: #475569;
+            }
+
+            .schedule-item.mobile-actions-open .action-icon {
+                font-size: 18px;
+                line-height: 1;
+                padding: 2px 4px;
             }
 
             .action-icon {
@@ -1855,8 +1882,35 @@
 
             .item-actions {
                 display: none !important;
-                opacity: 0 !important;
-                visibility: hidden !important;
+                opacity: 0;
+                visibility: hidden;
+            }
+
+            .schedule-item.mobile-actions-open .item-actions {
+                display: flex !important;
+                position: fixed;
+                z-index: 2500;
+                top: auto;
+                right: auto;
+                gap: 10px;
+                background: #ffffff;
+                padding: 7px 11px;
+                border-radius: 8px;
+                border: 1px solid #e2e8f0;
+                box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+                opacity: 1;
+                visibility: visible;
+            }
+
+            [data-theme="dark"] .schedule-item.mobile-actions-open .item-actions {
+                background: #252a32;
+                border-color: #475569;
+            }
+
+            .schedule-item.mobile-actions-open .action-icon {
+                font-size: 18px;
+                line-height: 1;
+                padding: 2px 4px;
             }
 
             .action-icon {
@@ -1898,9 +1952,13 @@
     
         @media screen and (max-width: 768px) {
             .schedule-item:hover .item-actions,
-            .schedule-item:active .item-actions,
-            .item-actions {
-                display: none !important;
+            .schedule-item:active .item-actions {
+                opacity: 0;
+                visibility: hidden;
+            }
+            .schedule-item.mobile-actions-open .item-actions {
+                opacity: 1 !important;
+                visibility: visible !important;
             }
         }
 
@@ -2645,6 +2703,13 @@ async function init() {
             e.stopPropagation();
             startEdit(dateStr, index, e);
         };
+
+        div.addEventListener('click', (e) => {
+            if (window.innerWidth > 768) return;
+            if (e.target.closest('.item-actions')) return;
+            e.stopPropagation();
+            openMobileScheduleActions(div);
+        });
 
         cell.appendChild(div);
     });
@@ -3657,6 +3722,59 @@ async function init() {
         }
 
         window.addEventListener('resize', applyMobileAutoFontFit);
+
+        function closeAllMobileScheduleActions() {
+            document.querySelectorAll('.schedule-item.mobile-actions-open').forEach(el => {
+                el.classList.remove('mobile-actions-open');
+                const actions = el.querySelector('.item-actions');
+                if (actions) {
+                    actions.style.left = '';
+                    actions.style.top = '';
+                }
+            });
+        }
+
+        function openMobileScheduleActions(itemEl) {
+            const alreadyOpen = itemEl.classList.contains('mobile-actions-open');
+            closeAllMobileScheduleActions();
+            if (alreadyOpen) return;
+
+            itemEl.classList.add('mobile-actions-open');
+            const actions = itemEl.querySelector('.item-actions');
+            if (!actions) return;
+
+            const rect = itemEl.getBoundingClientRect();
+            const actionsRect = actions.getBoundingClientRect();
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+
+            let left = rect.right - (actionsRect.width || 110);
+            if (left < 8) left = Math.max(8, rect.left);
+            if (left + (actionsRect.width || 110) > vw - 8) {
+                left = vw - (actionsRect.width || 110) - 8;
+            }
+
+            let top = rect.bottom - 4;
+            if (top + (actionsRect.height || 40) > vh - 8) {
+                top = rect.top - (actionsRect.height || 40) - 4;
+            }
+            if (top < 8) top = 8;
+
+            actions.style.left = `${left}px`;
+            actions.style.top = `${top}px`;
+        }
+
+        document.addEventListener('click', (e) => {
+            if (window.innerWidth > 768) return;
+            if (!e.target.closest('.schedule-item') && !e.target.closest('.item-actions')) {
+                closeAllMobileScheduleActions();
+            }
+        });
+
+        window.addEventListener('scroll', () => {
+            if (window.innerWidth <= 768) closeAllMobileScheduleActions();
+        }, true);
+
         window.onload = init;
     </script>
 
