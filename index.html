@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>월간/연간 업무 일정표 (v1.23)</title>
+    <title>월간/연간 업무 일정표 (v2.2)</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
     <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
@@ -2041,10 +2041,10 @@
                             <span>▾</span>
                         </button>
                         <div class="assignee-dropdown-menu" id="assigneeDropdownMenu">
-                            <label class="assignee-option"><input type="checkbox" value="송" onchange="onAssigneeChange()"> 송광석</label>
-                            <label class="assignee-option"><input type="checkbox" value="조" onchange="onAssigneeChange()"> 조봉현</label>
-                            <label class="assignee-option"><input type="checkbox" value="주" onchange="onAssigneeChange()"> 주영석</label>
-                            <label class="assignee-option"><input type="checkbox" value="최" onchange="onAssigneeChange()"> 최영칠</label>
+                            <label class="assignee-option"><input type="checkbox" value="송광석" onchange="onAssigneeChange()"> 송</label>
+                            <label class="assignee-option"><input type="checkbox" value="조봉현" onchange="onAssigneeChange()"> 조</label>
+                            <label class="assignee-option"><input type="checkbox" value="주영석" onchange="onAssigneeChange()"> 주</label>
+                            <label class="assignee-option"><input type="checkbox" value="최영칠" onchange="onAssigneeChange()"> 최</label>
                             <label class="assignee-option"><input type="checkbox" value="외주" onchange="onAssigneeChange()"> 외주</label>
                             <label class="assignee-option"><input type="checkbox" value="없음" onchange="onAssigneeChange()"> 없음</label>
                             <div class="assignee-menu-actions">
@@ -2923,18 +2923,6 @@ async function init() {
 
 
         const ASSIGNEE_OPTIONS = ['송', '조', '주', '최', '외주', '없음'];
-        const ASSIGNEE_DISPLAY_NAMES = {
-            '송': '송광석',
-            '조': '조봉현',
-            '주': '주영석',
-            '최': '최영칠',
-            '외주': '외주',
-            '없음': '없음'
-        };
-
-        function formatAssigneeDisplayName(code) {
-            return ASSIGNEE_DISPLAY_NAMES[code] || code;
-        }
 
         function getSelectedAssignees() {
             const menu = document.getElementById('assigneeDropdownMenu');
@@ -2949,9 +2937,7 @@ async function init() {
             const label = document.getElementById('assigneeDropdownLabel');
             if (hidden) hidden.value = selected.join(', ');
             if (label) {
-                label.textContent = selected.length > 0
-                    ? selected.map(formatAssigneeDisplayName).join(', ')
-                    : '작업자 선택';
+                label.textContent = selected.length > 0 ? selected.join(', ') : '작업자 선택';
             }
         }
 
@@ -3980,31 +3966,17 @@ async function loadFromSupabase(options = {}) {
             });
         });
 
-        const hasLocalSchedules = Object.keys(schedules || {}).length > 0;
-        const isDbEmpty = Object.keys(rangeSchedules).length === 0;
-
         if (forceFull || isYearly) {
-            if (isDbEmpty && hasLocalSchedules) {
-                // DB가 비어 있는 경우 로컬 캐시를 우선 보존하고 백그라운드 동기화 유도
-                schedules = { ...(schedules || {}) };
-            } else {
-                schedules = rangeSchedules;
-            }
+            schedules = rangeSchedules;
         } else {
             // 기존 타 월 캐시는 유지하되 조회 범위 내 날짜만 서버 상태로 교체
             const nextSchedules = { ...(schedules || {}) };
-            const rangeLocalBackup = {};
             Object.keys(nextSchedules).forEach(k => {
                 if (k >= bounds.startStr && k <= bounds.endStr) {
-                    rangeLocalBackup[k] = nextSchedules[k];
                     delete nextSchedules[k];
                 }
             });
-            if (isDbEmpty && Object.keys(rangeLocalBackup).length > 0) {
-                Object.assign(nextSchedules, rangeLocalBackup);
-            } else {
-                Object.assign(nextSchedules, rangeSchedules);
-            }
+            Object.assign(nextSchedules, rangeSchedules);
             schedules = nextSchedules;
             loadedMonthRanges.add(bounds.key);
         }
@@ -4121,12 +4093,9 @@ async function syncSchedulesToSupabase() {
         });
 
         const deleteIds = [];
-        const currentTotalItems = Object.values(schedules || {}).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0), 0);
-        if (currentTotalItems > 0 || prevById.size === 0) {
-            prevById.forEach((_, id) => {
-                if (!activeIds.has(id)) deleteIds.push(id);
-            });
-        }
+        prevById.forEach((_, id) => {
+            if (!activeIds.has(id)) deleteIds.push(id);
+        });
 
         if (deleteIds.length > 0) {
             const { error: delErr } = await sbClient.from('schedules').delete().in('id', deleteIds);
@@ -4364,16 +4333,8 @@ const _origInit = init;
 init = async function () {
     await _origInit();
     await subscribeRealtime();
-    const localBeforeSync = JSON.parse(localStorage.getItem('monthlyPlannerData') || '{}');
-    const localCount = Object.values(localBeforeSync).reduce((s, a) => s + (Array.isArray(a) ? a.length : 0), 0);
     const loaded = await loadFromSupabase({ includeSettings: true, includeHolidays: true });
     if (loaded) {
-        const dbCount = Object.values(schedules || {}).reduce((s, a) => s + (Array.isArray(a) ? a.length : 0), 0);
-        if (dbCount === 0 && localCount > 0) {
-            schedules = localBeforeSync;
-            if (typeof showToast === 'function') showToast('ℹ️ <b>로컬 일정이 있어 DB에 백업 동기화를 시도합니다.</b>');
-            await syncSchedulesToSupabase();
-        }
         localStorage.setItem('monthlyPlannerLastSyncedSchedules', JSON.stringify(schedules));
         localStorage.setItem('monthlyPlannerLastSyncedHolidays', JSON.stringify(customHolidays));
         await loadHolidaysAndRender();
