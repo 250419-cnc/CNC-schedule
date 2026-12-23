@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>월간/연간 업무 일정표 (v2.4)</title>
+    <title>월간/연간 업무 일정표 (v2.3)</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
     <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
@@ -2559,7 +2559,7 @@ async function init() {
                 if (dateStr.startsWith(prefix)) {
                     daily.forEach(item => {
                         // 담당자별 집계
-                        item.names.forEach(n => {
+                        getAssigneeList(item.names).forEach(n => {
                             const canonical = normalizeAssigneeCode(n);
                             if (!canonical || canonical === '없음') return;
                             counts[canonical] = (counts[canonical] || 0) + 1;
@@ -2945,9 +2945,14 @@ async function init() {
         };
 
         function normalizeAssigneeCode(name) {
+            if (name && typeof name === 'object') {
+                name = name.name || name.label || name.value || '';
+            }
             const trimmed = String(name || '').trim();
             if (!trimmed) return '';
             if (ASSIGNEE_REVERSE_MAP[trimmed]) return ASSIGNEE_REVERSE_MAP[trimmed];
+            const compact = trimmed.replace(/\s+/g, '');
+            if (ASSIGNEE_REVERSE_MAP[compact]) return ASSIGNEE_REVERSE_MAP[compact];
             return trimmed;
         }
 
@@ -2957,11 +2962,22 @@ async function init() {
             if (Object.prototype.hasOwnProperty.call(ASSIGNEE_SHORT_MAP, canonical)) {
                 return ASSIGNEE_SHORT_MAP[canonical];
             }
+            if (ASSIGNEE_OPTIONS.includes(canonical) && canonical.length >= 2 && canonical !== '외주' && canonical !== '없음') {
+                return canonical.slice(0, 1);
+            }
             return canonical;
         }
 
+        function getAssigneeList(names) {
+            if (Array.isArray(names)) return names;
+            if (typeof names === 'string') {
+                return names.split(/[,/|]+/).map(s => s.trim()).filter(Boolean);
+            }
+            return [];
+        }
+
         function getVisibleAssigneeBadges(names) {
-            return (names || [])
+            return getAssigneeList(names)
                 .map(formatAssigneeForDisplay)
                 .filter(n => n && n !== '없음');
         }
@@ -4001,7 +4017,7 @@ async function loadFromSupabase(options = {}) {
             if (!rangeSchedules[key]) rangeSchedules[key] = [];
             rangeSchedules[key].push({
                 _id: row.id,
-                names: Array.isArray(row.names) ? row.names : [],
+                names: Array.isArray(row.names) ? row.names : (typeof row.names === 'string' ? row.names.split(',').map(s => s.trim()).filter(Boolean) : []),
                 task: row.task || '',
                 color: row.color || 'blue',
                 sort_order: row.sort_order ?? 0
