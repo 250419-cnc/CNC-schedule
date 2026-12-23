@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>월간/연간 업무 일정표 (v2.2)</title>
+    <title>월간/연간 업무 일정표 (v2.4)</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
     <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
@@ -2559,7 +2559,11 @@ async function init() {
                 if (dateStr.startsWith(prefix)) {
                     daily.forEach(item => {
                         // 담당자별 집계
-                        item.names.forEach(n => counts[n] = (counts[n] || 0) + 1);
+                        item.names.forEach(n => {
+                            const canonical = normalizeAssigneeCode(n);
+                            if (!canonical || canonical === '없음') return;
+                            counts[canonical] = (counts[canonical] || 0) + 1;
+                        });
 
                         // 작업 종류(범례)별 집계
                         const colorKey = item.color || 'blue';
@@ -2680,7 +2684,7 @@ async function init() {
         const c = palette[item.color] || palette['blue'];
         if (!isMuted) { div.style.backgroundColor = c.bg; div.style.borderLeftColor = c.border; }
 
-        const visibleNames = (item.names || []).filter(n => n && n !== '없음');
+        const visibleNames = getVisibleAssigneeBadges(item.names);
         const badges = visibleNames.map(n => `<span class="name-badge" ${isMuted ? '' : `style="background-color: ${c.name}"`}>${n}</span>`).join('');
         let actionsHtml = isMuted ? '' : `
 <div class="item-actions">
@@ -2765,7 +2769,7 @@ async function init() {
                 card.style.cursor = 'grab';
 
                 const c = palette[item.color] || palette['blue'];
-                const visibleNames = (item.names || []).filter(n => n && n !== '없음');
+                const visibleNames = getVisibleAssigneeBadges(item.names);
                 const nameBadges = visibleNames.map(n => `<span class="name-badge" style="background-color: ${c.name}">${n}</span>`).join('');
 
                 card.innerHTML = `<div class="list-item-title">📌 일정 ${index + 1}</div><div class="list-item-body"></div>`;
@@ -2912,7 +2916,7 @@ async function init() {
                             let dateColor = (dateObj.getDay() === 0) ? '#e74c3c' : (dateObj.getDay() === 6 ? '#3498db' : '#333');
                             html += `<td rowspan="${schedules[dateStr].length}" class="print-date" style="color: ${dateColor};">${day}일 (${dayOfWeek})</td>`;
                         }
-                        html += `<td class="print-name">${item.names.join(', ')}</td><td class="print-task">${item.task}</td></tr>`;
+                        html += `<td class="print-name">${getVisibleAssigneeBadges(item.names).join(', ')}</td><td class="print-task">${item.task}</td></tr>`;
                     });
                 }
             }
@@ -2922,7 +2926,45 @@ async function init() {
         }
 
 
-        const ASSIGNEE_OPTIONS = ['송', '조', '주', '최', '외주', '없음'];
+        const ASSIGNEE_OPTIONS = ['송광석', '조봉현', '주영석', '최영칠', '외주', '없음'];
+        const ASSIGNEE_SHORT_MAP = {
+            '송광석': '송',
+            '조봉현': '조',
+            '주영석': '주',
+            '최영칠': '최',
+            '외주': '외주',
+            '없음': ''
+        };
+        const ASSIGNEE_REVERSE_MAP = {
+            '송': '송광석',
+            '조': '조봉현',
+            '주': '주영석',
+            '최': '최영칠',
+            '외주': '외주',
+            '없음': '없음'
+        };
+
+        function normalizeAssigneeCode(name) {
+            const trimmed = String(name || '').trim();
+            if (!trimmed) return '';
+            if (ASSIGNEE_REVERSE_MAP[trimmed]) return ASSIGNEE_REVERSE_MAP[trimmed];
+            return trimmed;
+        }
+
+        function formatAssigneeForDisplay(name) {
+            const canonical = normalizeAssigneeCode(name);
+            if (!canonical) return '';
+            if (Object.prototype.hasOwnProperty.call(ASSIGNEE_SHORT_MAP, canonical)) {
+                return ASSIGNEE_SHORT_MAP[canonical];
+            }
+            return canonical;
+        }
+
+        function getVisibleAssigneeBadges(names) {
+            return (names || [])
+                .map(formatAssigneeForDisplay)
+                .filter(n => n && n !== '없음');
+        }
 
         function getSelectedAssignees() {
             const menu = document.getElementById('assigneeDropdownMenu');
@@ -2943,7 +2985,7 @@ async function init() {
 
         function setSelectedAssignees(names) {
             const normalized = (Array.isArray(names) ? names : String(names || '').split(','))
-                .map(n => n.trim())
+                .map(normalizeAssigneeCode)
                 .filter(Boolean);
             const menu = document.getElementById('assigneeDropdownMenu');
             if (!menu) return;
