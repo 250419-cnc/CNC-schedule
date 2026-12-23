@@ -3980,17 +3980,31 @@ async function loadFromSupabase(options = {}) {
             });
         });
 
+        const hasLocalSchedules = Object.keys(schedules || {}).length > 0;
+        const isDbEmpty = Object.keys(rangeSchedules).length === 0;
+
         if (forceFull || isYearly) {
-            schedules = rangeSchedules;
+            if (isDbEmpty && hasLocalSchedules) {
+                // DB가 비어 있는 경우 로컬 캐시를 우선 보존하고 백그라운드 동기화 유도
+                schedules = { ...(schedules || {}) };
+            } else {
+                schedules = rangeSchedules;
+            }
         } else {
             // 기존 타 월 캐시는 유지하되 조회 범위 내 날짜만 서버 상태로 교체
             const nextSchedules = { ...(schedules || {}) };
+            const rangeLocalBackup = {};
             Object.keys(nextSchedules).forEach(k => {
                 if (k >= bounds.startStr && k <= bounds.endStr) {
+                    rangeLocalBackup[k] = nextSchedules[k];
                     delete nextSchedules[k];
                 }
             });
-            Object.assign(nextSchedules, rangeSchedules);
+            if (isDbEmpty && Object.keys(rangeLocalBackup).length > 0) {
+                Object.assign(nextSchedules, rangeLocalBackup);
+            } else {
+                Object.assign(nextSchedules, rangeSchedules);
+            }
             schedules = nextSchedules;
             loadedMonthRanges.add(bounds.key);
         }
@@ -4107,9 +4121,12 @@ async function syncSchedulesToSupabase() {
         });
 
         const deleteIds = [];
-        prevById.forEach((_, id) => {
-            if (!activeIds.has(id)) deleteIds.push(id);
-        });
+        const currentTotalItems = Object.values(schedules || {}).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0), 0);
+        if (currentTotalItems > 0 || prevById.size === 0) {
+            prevById.forEach((_, id) => {
+                if (!activeIds.has(id)) deleteIds.push(id);
+            });
+        }
 
         if (deleteIds.length > 0) {
             const { error: delErr } = await sbClient.from('schedules').delete().in('id', deleteIds);
@@ -4347,8 +4364,16 @@ const _origInit = init;
 init = async function () {
     await _origInit();
     await subscribeRealtime();
+    const localBeforeSync = JSON.parse(localStorage.getItem('monthlyPlannerData') || '{}');
+    const localCount = Object.values(localBeforeSync).reduce((s, a) => s + (Array.isArray(a) ? a.length : 0), 0);
     const loaded = await loadFromSupabase({ includeSettings: true, includeHolidays: true });
     if (loaded) {
+        const dbCount = Object.values(schedules || {}).reduce((s, a) => s + (Array.isArray(a) ? a.length : 0), 0);
+        if (dbCount === 0 && localCount > 0) {
+            schedules = localBeforeSync;
+            if (typeof showToast === 'function') showToast('ℹ️ <b>로컬 일정이 있어 DB에 백업 동기화를 시도합니다.</b>');
+            await syncSchedulesToSupabase();
+        }
         localStorage.setItem('monthlyPlannerLastSyncedSchedules', JSON.stringify(schedules));
         localStorage.setItem('monthlyPlannerLastSyncedHolidays', JSON.stringify(customHolidays));
         await loadHolidaysAndRender();
